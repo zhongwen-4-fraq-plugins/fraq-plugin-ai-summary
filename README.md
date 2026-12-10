@@ -1,7 +1,96 @@
-# fraq-plugin-template
+# fraq-plugin-ai-summary
 
-用于开发 Fraq 插件的模板仓库。包含了：
+用 `zssm` 指令对一条消息或一个关键词进行联网搜索与 AI 总结，并以合并转发形式回复。
 
-- TypeScript 配置（`tsconfig.json`）
-- Biome 配置（`biome.json`），用于代码格式化和 linting
-- 简单的测试脚本，可以通过 `npx tsx test/smoke.ts` 运行
+## 触发方式
+
+| 输入 | 作用 |
+| --- | --- |
+| 回复一条消息，再发送 `zssm` | 总结被回复的那条消息 |
+| `zssm codex` | 以 `codex` 为主题联网搜索并总结 |
+| `zssm codex 最新进展` | 主题 + 额外说明 |
+
+> 触发前缀（例如 `/zssm`）或是否需要 @ 机器人，由部署方在 `fraq.yml` 的 `activation` 字段统一配置，插件不做限制。
+
+## 回复内容
+
+回复是一条合并转发，包含 2 到 3 条消息。
+
+**第一条：总结**
+
+```
+🏷️ Ai | Agent | Codex
+
+----
+
+正文……
+```
+
+**第二条：AI 工具调用链**
+
+```
+🤖 glm-5.4
+
+🛠️ web_search x1
+
+⚙️ Tokens: 输入：1200 token | 输出：300 token | 总量：1500 token | 缓存命中：800 token
+
+⏳ TTFT：450ms | 总耗时：3.20s | 输出速度：93.8 token/s
+
+‼️ 追踪id：a1b2c3d4e5f60718
+```
+
+**第三条：数据来源**（没有搜索到来源时省略）
+
+```
+🔗 数据来源 · 2条
+
+- example.com (https://example.com/a)
+- example.org (https://example.org/b)
+```
+
+## 安装
+
+需要先安装并配置 `@fraqjs/plugin-ai`，本插件通过它获取语言模型：
+
+```yaml
+plugins:
+  fraqjs/ai:
+    providers:
+      xqapi:
+        sdk: '@ai-sdk/openai-compatible'
+        options:
+          apiKey: sk-xxx
+          baseURL: https://xqapi.com/v1
+        models: [glm-5.4]
+  ai-summary:
+    # 可选配置见下文
+```
+
+工作区插件方式（本地开发）：
+
+```yaml
+workspacePlugins:
+  ai-summary: ../../fraq-plugin-ai-summary
+```
+
+## 配置项
+
+| 配置项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `command` | `zssm` | 指令名 |
+| `aliases` | `[]` | 指令别名 |
+| `model` | AI 插件的默认模型 | 指定模型，可填别名或 `提供商/模型名` |
+| `searchProvider` | `duckduckgo` | 搜索后端，可选 `duckduckgo`、`tavily` |
+| `tavilyApiKey` | 无 | 使用 `tavily` 时必填 |
+| `searchLimit` | `5` | 每次搜索返回的条数 |
+| `timeoutMs` | `90000` | 单次生成的最长耗时（毫秒） |
+
+## 开发
+
+```bash
+pnpm install
+pnpm test      # 单元测试 + mock 集成测试
+pnpm check     # biome + tsc
+pnpm build     # 生成 dist/
+```

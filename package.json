@@ -1,27 +1,53 @@
 {
-  "name": "fraq-plugin-template <-- 在这里填写你的插件的【英文】包名",
+  "name": "fraq-plugin-ai-summary",
+  "version": "2026121003",
+  "description": "用 zssm 指令对消息或关键词进行联网搜索与 AI 总结，并以合并转发形式回复",
   "type": "module",
-  "version": "0.1.0",
-  "description": "<-- 在这里编写你的插件的【中文】描述",
+  "license": "MIT",
+  "author": "zhongwen-4",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhongwen-4-fraq-plugins/fraq-plugin-ai-summary.git"
+  },
+  "fraq": {
+    "category": "ai"
+  },
+  "packageManager": "pnpm@11.15.1",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "files": [
     "dist"
   ],
   "main": "dist/index.mjs",
   "typings": "dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "sideEffects": false,
   "scripts": {
     "build": "tsdown",
+    "check": "biome check . && tsc --noEmit",
+    "test": "tsx --test test/**/*.test.ts",
+    "smoke": "tsx test/smoke.ts",
     "prepack": "pnpm build"
   },
-  "keywords": [],
-  "author": "Your Name Here <-- 在这里填写你的名字",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/your-username/your-repo.git <-- 在这里填写你的插件的仓库地址"
-  },
-  "license": "MIT",
-  "packageManager": "pnpm@11.15.1",
+  "keywords": [
+    "fraq",
+    "fraq-plugin",
+    "milky",
+    "qq-bot",
+    "ai",
+    "summary",
+    "web-search"
+  ],
   "devDependencies": {
     "@biomejs/biome": "^2.5.9",
+    "@fraqjs/color-log": "^1.1.1",
     "@fraqjs/plugin-mock": "^1.1.0",
     "@types/node": "^24.13.3",
     "tsdown": "^0.22.14",
@@ -29,9 +55,17 @@
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@fraqjs/fraq": "^1.1.1"
+    "@fraqjs/fraq": "^1.1.1",
+    "@fraqjs/plugin-ai": "^1.1.0",
+    "ai": "^7",
+    "zod": "^4"
   },
-  "fraq": {
-    "category": "<-- 在这里填写你的插件的分类"
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   }
 }

@@ -1,0 +1,175 @@
+import { type Tool, tool } from 'ai';
+import { z } from 'zod';
+
+import type { SourceLink } from './format';
+
+/** 一条搜索结果 */
+export interface SearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+/** 搜索后端接口：输入查询词，返回若干条结果 */
+export interface SearchProvider {
+  readonly name: string;
+  search(query: string, options: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]>;
+}
+
+/** 解码常见 HTML 实体 */
+function decodeEntities(text: string): string {
+  const named: Record<string, string> = {
+    nbsp: ' ',
+    ensp: ' ',
+    emsp: ' ',
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    '#39': "'",
+    hellip: '…',
+    mdash: '—',
+  };
+  return text.replace(/<[^>]+>/g, '').replace(/&(#x[0-9a-f]+|#\d+|[a-z#]+);/gi, (whole, entity: string) => {
+    if (entity.startsWith('#x') || entity.startsWith('#X')) {
+      return String.fromCodePoint(Number.parseInt(entity.slice(2), 16));
+    }
+    if (entity.startsWith('#')) return String.fromCodePoint(Number(entity.slice(1)));
+    return named[entity.toLowerCase()] ?? whole;
+  });
+}
+/** DuckDuckGo HTML 版，无需 API Key */
+export class DuckDuckGoProvider implements SearchProvider {
+  readonly name = 'duckduckgo';
+
+  constructor(private readonly baseUrl = 'https://html.duckduckgo.com/html/') {}
+
+  async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
+    const response = await fetch(this.baseUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'fraq-plugin-ai-summary' },
+      body: new URLSearchParams({ q: query, kl: 'cn-zh' }),
+      signal,
+    });
+    if (!response.ok) throw new Error(`DuckDuckGo 搜索失败：HTTP ${response.status}`);
+    const html = await response.text();
+    const results: SearchResult[] = [];
+    const blocks = html.split('class="result results_links').slice(1);
+    for (const block of blocks) {
+      const link = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(block);
+      if (!link) continue;
+      const rawUrl = link[1];
+      let url = decodeEntities(rawUrl);
+      const redirect = /[?&]uddg=([^&]+)/.exec(url);
+      if (redirect) url = decodeURIComponent(redirect[1]);
+      if (!/^https?:\/\//.test(url)) continue;
+      const snippetMatch = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/.exec(block);
+      results.push({
+        title: decodeEntities(link[2]).trim(),
+        url,
+        snippet: snippetMatch ? decodeEntities(snippetMatch[1]).trim() : '',
+      });
+      if (results.length >= limit) break;
+    }
+    return results;
+  }
+}
+
+/** Bing 网页搜索，无需 API Key */
+export class BingProvider implements SearchProvider {
+  readonly name = 'bing';
+
+  constructor(private readonly baseUrl = 'https://www.bing.com/search') {}
+
+  async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
+    const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&setlang=zh-CN&count=${Math.min(limit * 2, 30)}`;
+    const response = await fetch(url, {
+      headers: {
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+        accept: 'text/html,application/xhtml+xml',
+        'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      },
+      signal,
+    });
+    if (!response.ok) throw new Error(`Bing 搜索失败：HTTP ${response.status}`);
+    const html = await response.text();
+    return parseBing(html).slice(0, limit);
+  }
+}
+
+/** 解析 Bing 结果页：每个 <li class="b_algo"> 是一条结果 */
+function parseBing(html: string): SearchResult[] {
+  const results: SearchResult[] = [];
+  const blocks = html.match(/<li class="b_algo"[\s\S]*?(?=<li class="b_algo"|<li class="b_pag|<\/ol>)/g) ?? [];
+  for (const block of blocks) {
+    const link = /<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(block);
+    if (!link) continue;
+    const url = decodeEntities(link[1]);
+    if (!/^https?:\/\//.test(url)) continue;
+    const snippetMatch = /<div class="b_caption"[^>]*>\s*<p[^>]*>([\s\S]*?)<\/p>/.exec(block);
+    const snippet = snippetMatch
+      ? decodeEntities(snippetMatch[1].replace(/<a[^>]*class="b_algoReadMore"[\s\S]*?<\/a>/g, '')).trim()
+      : '';
+    results.push({ title: decodeEntities(link[2]).trim(), url, snippet });
+  }
+  return results;
+}
+/** Tavily 搜索 API，需要 API Key */
+export class TavilyProvider implements SearchProvider {
+  readonly name = 'tavily';
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly baseUrl = 'https://api.tavily.com/search',
+  ) {}
+
+  async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
+    const response = await fetch(this.baseUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.apiKey}` },
+      body: JSON.stringify({ query, max_results: limit, include_answer: false }),
+      signal,
+    });
+    if (!response.ok) throw new Error(`Tavily 搜索失败：HTTP ${response.status}`);
+    const data = (await response.json()) as { results?: Array<{ title?: string; url?: string; content?: string }> };
+    return (data.results ?? []).slice(0, limit).map((item) => ({
+      title: item.title ?? item.url ?? '',
+      url: item.url ?? '',
+      snippet: item.content ?? '',
+    }));
+  }
+}
+
+/** 从搜索结果里取出来源网站名 */
+export function toSourceLinks(results: SearchResult[]): SourceLink[] {
+  const seen = new Set<string>();
+  const links: SourceLink[] = [];
+  for (const { url } of results) {
+    if (seen.has(url)) continue;
+    let host = url;
+    try {
+      host = new URL(url).hostname.replace(/^www\./, '');
+    } catch {
+      // 非法 URL 时保留原样
+    }
+    seen.add(url);
+    links.push({ name: host, url });
+  }
+  return links;
+}
+
+/** 构造给模型使用的 web_search 工具 */
+export function createSearchTool(
+  provider: SearchProvider,
+  limit: number,
+): Tool<{ query: string }, Array<{ title: string; url: string; snippet: string }>> {
+  return tool({
+    description: '联网搜索最新信息。输入搜索关键词，返回标题、链接和摘要。',
+    inputSchema: z.object({ query: z.string().describe('搜索关键词') }),
+    execute: async ({ query }, { abortSignal }) => {
+      const results = await provider.search(query, { limit, signal: abortSignal });
+      return results.map(({ title, url, snippet }) => ({ title, url, snippet }));
+    },
+  });
+}
