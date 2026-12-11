@@ -60,19 +60,12 @@ jobs:
           echo "from=$FROM" >> "$GITHUB_OUTPUT"
 
       - name: 生成说明
-        id: notes
-        run: |
-          node .github/scripts/release-notes.cjs "${{ steps.base.outputs.from }}" > body.md
-          {
-            echo 'body<<SECTION_BODY'
-            cat body.md
-            echo 'SECTION_BODY'
-          } >> "$GITHUB_OUTPUT"
+        run: node .github/scripts/release-notes.cjs "${{ steps.base.outputs.from }}" > body.md
 
       - name: 创建 Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: release-v${{ steps.version.outputs.version }}
           name: ${{ steps.version.outputs.version }}
-          body: ${{ steps.notes.outputs.body }}
+          body_path: body.md
           make_latest: true
