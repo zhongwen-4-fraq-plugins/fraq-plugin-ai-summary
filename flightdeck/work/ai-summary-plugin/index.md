@@ -2,28 +2,27 @@
 
 ## State
 
-v0.6.0 已发布 npm + GitHub Release 成功（run 098594a，2026-12-11）。Release 工作流全链路跑通。
+Release 工作流范围改为「从上一次 Release 取 commit」，已推送 main（3c4798e，2026-12-11），待下次发版验证。
 
 ## Next
 
-- 无；后续发版走 tag 触发即可
+- 下次发版时观察 Release 说明范围是否从 release-vX.Y.Z 起算
 
 ## Progress
 
 - npm 发布：Trusted Publisher + OIDC，3 次重试 + 版本已存在即幂等成功
-- Release 工作流：workflow_run 等发布成功后触发；标题为版本号；说明由 `.github/scripts/release-notes.cjs` 生成，从上一次 npm 成功的 commit 起，剥掉中括号前缀，按 emoji 表格分区，不含 flightdeck/merge；body 用 body_path 传给 action
-- 0.6.0 Release 已生成（范围仅含「Release 说明改用 body_path 传递」一条，因为 0.6.0 的 npm 成功发生在上一条 commit）
-- `pnpm check` 16 文件干净；`pnpm test` 25 项通过；build 22.2 kB
+- Release：workflow_run 等发布成功后触发；标题为版本号；说明由 .github/scripts/release-notes.cjs 生成；body 用 body_path 传递
+- 说明范围改为通过 releases API 取最近非 draft 的 tag 名（原为 npm 成功 run 的 head_sha）；本地无该 tag 时回退首 commit
+- 0.6.0 已发 npm + GitHub Release；pnpm check 干净；pnpm test 25 项通过
 
 ## Read now
 
-- `.github/workflows/release.yml`
+- `.github/workflows/release.yml`（base 步骤的 releases API 查询）
 - `.github/scripts/release-notes.cjs`
 
 ## Read if
 
 - 多行输出/delimiter 报错时：`knowledge/github/release-notes-from-commits.md`
-- 安装或加载问题时：`knowledge/fraq/workspace-plugin-install.md`
 
 ## Open questions
 
