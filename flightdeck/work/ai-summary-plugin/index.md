@@ -2,30 +2,31 @@
 
 ## State
 
-v2026121105 已发布到 my-fraq-app 并运行（pid 51640，2026-12-11）。来源格式改版完成。
+v2026121106 已发布到 my-fraq-app 并运行（pid 50276，2026-12-11）。模型被禁止把用户导向其他 AI。
 
 ## Next
 
-- 真实 QQ 验证来源消息：标题行 + 链接行布局、无标题兜底、404 链接被剔除
+- 真实 QQ 验证：正常总结、来源格式、失败引用回复、表情出现/取消
 
 ## Progress
 
 - 触发后加「/续标识」（face 424）回应，结束（含失败）后取消；仅群聊
 - 总结失败时以 withQuote 引用触发消息回复
-- 数据来源改版：每条来源为「标题行 + 链接行」两行；无标题时用 15 字内 URL 描述兜底；发送前 HEAD/GET 检查剔除 404/410/不可达链接（超时 6 秒）
-- pnpm test 23 项通过（含 httpbin 真实 404 剔除断言）；biome / tsc 干净；build 成功
-- 已重启 my-fraq-app（pid 51640），安装副本 dist 哈希与源码一致
+- 数据来源：标题行 + 链接行，无标题用 15 字内说明兜底，发送前剔除 404/410/不可达链接
+- 反转介：系统提示词新增「独立完成任务」条款，禁止在输出中要求或暗示用户去问其他 AI/模型/客服；web_search 工具对含 AI 产品名或问AI措辞的搜索词直接返回无效，不触达搜索后端
+- pnpm test 24 项通过（含搜索词拦截断言）；biome / tsc 干净；build 成功
+- 已重启 my-fraq-app（pid 50276），安装副本 dist 哈希与源码一致
 
 ## Read now
 
-- `src/search.ts`（fallbackTitle、toSourceLinks、filterReachable、isReachable）
-- `src/format.ts`（formatSources 新布局）
+- `src/summarizer.ts`（SYSTEM_PROMPT 第 2 条）
+- `src/search.ts`（AI_QUERY_PATTERN、isAiDirectedQuery、createSearchTool 守卫）
 
 ## Read if
 
-- 链接检查误杀慢站点时：`isReachable` 的 6 秒超时与 405 降级 GET 逻辑
+- 模型仍试图把用户导向其他 AI 时：考虑在 AI_QUERY_PATTERN 里补充新的产品名
 - 安装或加载问题时：`knowledge/fraq/workspace-plugin-install.md`
 
 ## Open questions
 
-- 链接可用性检查对响应慢的站点（>6 秒）会被误判为不可达，观察真实效果再决定是否放宽
+- 链接可用性检查 6 秒超时对慢站点可能误杀，观察后决定是否放宽
