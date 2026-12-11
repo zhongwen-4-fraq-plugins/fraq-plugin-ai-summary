@@ -1,4 +1,4 @@
-name: Publish
+name: 发布
 
 on:
   workflow_dispatch:
@@ -12,32 +12,34 @@ permissions:
 
 jobs:
   publish:
+    name: 发布到 npm
     runs-on: ubuntu-latest
     environment: release
     steps:
-      - uses: actions/checkout@v4
+      - name: 检出代码
+        uses: actions/checkout@v4
 
-      - name: Install pnpm
+      - name: 安装 pnpm
         uses: pnpm/action-setup@v4
         # 版本取自 package.json 的 packageManager 字段
 
-      - name: Setup Node
+      - name: 配置 Node
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Install dependencies
+      - name: 安装依赖
         run: pnpm install --frozen-lockfile
 
-      - name: Lint and typecheck
+      - name: 代码检查与类型检查
         run: pnpm check
 
-      - name: Test
+      - name: 运行测试
         run: pnpm test
 
-      - name: Publish
+      - name: 发布到 npm
         run: pnpm publish --no-git-checks
         env:
           NODE_AUTH_TOKEN: unused
