@@ -2,28 +2,27 @@
 
 ## State
 
-v0.1.0 已发布到 my-fraq-app 并运行（pid 50404，2026-12-11）。回复触发支持用户想法。
+v0.6.0 已发布 npm + GitHub Release 成功（run 098594a，2026-12-11）。Release 工作流全链路跑通。
 
 ## Next
 
-- 真实 QQ 验证：回复消息 + `/zssm 想法`（想法侧重总结）、纯 `/zssm`、参数触发 `/zssm 关键词`
+- 无；后续发版走 tag 触发即可
 
 ## Progress
 
-- 回复触发拆成两条 rawPattern：`[reply] zssm`（原样）与 `[reply] zssm 想法`（greedy 收尾）
-- 想法经 normalizeTopic 清洗后作为 thought 传入 summarize，拼入提示词「用户要求（尽量满足）：…」
-- 材料统一经「材料：\n正文」段落提供给模型；参数触发的 topic 仍为主题行
-- pnpm test 25 项通过（新增想法进入提示词断言）；filterReachable 网络断言改为 stub fetch，不再依赖外网
-- biome / tsc 干净；build 成功；已重启 my-fraq-app（pid 50404），dist 哈希一致
+- npm 发布：Trusted Publisher + OIDC，3 次重试 + 版本已存在即幂等成功
+- Release 工作流：workflow_run 等发布成功后触发；标题为版本号；说明由 `.github/scripts/release-notes.cjs` 生成，从上一次 npm 成功的 commit 起，剥掉中括号前缀，按 emoji 表格分区，不含 flightdeck/merge；body 用 body_path 传给 action
+- 0.6.0 Release 已生成（范围仅含「Release 说明改用 body_path 传递」一条，因为 0.6.0 的 npm 成功发生在上一条 commit）
+- `pnpm check` 16 文件干净；`pnpm test` 25 项通过；build 22.2 kB
 
 ## Read now
 
-- `src/index.ts`（两条 rawPattern 路由 + deliver 的 thought 参数）
-- `src/summarizer.ts`（question 的 thought 拼接，114-118 行）
+- `.github/workflows/release.yml`
+- `.github/scripts/release-notes.cjs`
 
 ## Read if
 
-- greedy 不跨消息段导致想法被截断时：改用 param.catchAll() 并用 segmentsToText 还原
+- 多行输出/delimiter 报错时：`knowledge/github/release-notes-from-commits.md`
 - 安装或加载问题时：`knowledge/fraq/workspace-plugin-install.md`
 
 ## Open questions
