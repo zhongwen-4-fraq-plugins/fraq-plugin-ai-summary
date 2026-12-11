@@ -1,6 +1,6 @@
 {
   "name": "fraq-plugin-ai-summary",
-  "version": "2026121106",
+  "version": "0.0.5",
   "description": "用 zssm 指令对消息或关键词进行联网搜索与 AI 总结，并以合并转发形式回复",
   "type": "module",
   "license": "AGPL-3.0",
