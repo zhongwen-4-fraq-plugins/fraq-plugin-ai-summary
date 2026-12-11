@@ -51,7 +51,7 @@ export const AiSummaryPlugin = definePlugin({
     };
 
     /** 生成并发送总结消息；结束后取消处理中表情 */
-    const deliver = async (session: Session, content: string, topic?: string) => {
+    const deliver = async (session: Session, content: string, topic?: string, thought?: string) => {
       try {
         if (!content) {
           await session.reply('没有找到可以总结的内容，请回复一条消息再发送指令，或在指令后加上关键词。');
@@ -60,7 +60,7 @@ export const AiSummaryPlugin = definePlugin({
         const model = ctx.ai.model(options.model);
         const result = await summarize(
           { model, provider, searchLimit: options.searchLimit, timeoutMs: options.timeoutMs },
-          { content, topic },
+          { content, topic, thought },
         );
         const messages = [formatSummary(result.tags, result.body), formatChain(result.stats)];
         const sources = formatSources(result.sources);
@@ -78,6 +78,7 @@ export const AiSummaryPlugin = definePlugin({
         }
       }
     };
+    // 触发方式一：回复一条消息，发送 zssm，可附加用户的想法
     ctx.router
       .rawPattern()
       .arg('reference', param.segment('reply'))
@@ -86,6 +87,18 @@ export const AiSummaryPlugin = definePlugin({
         await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
         const quoted = await readQuotedMessage(ctx, session.raw, reference.data);
         await deliver(session, quoted.content, quoted.topic);
+      });
+
+    // 触发方式一变体：回复 + zssm + 用户的想法（如「重点讲迁移部分」）
+    ctx.router
+      .rawPattern()
+      .arg('reference', param.segment('reply'))
+      .arg('action', param.literal(command))
+      .arg('thought', param.greedy())
+      .execute(async (session, { reference, thought }) => {
+        await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
+        const quoted = await readQuotedMessage(ctx, session.raw, reference.data);
+        await deliver(session, quoted.content, quoted.topic, normalizeTopic(thought));
       });
 
     // 触发方式二：zssm <关键词>

@@ -34,14 +34,23 @@ test('toSourceLinks 按 URL 去重', () => {
 });
 
 test('filterReachable 剔除 404 链接', async () => {
-  const seen = new Set<string>();
-  const results = await filterReachable([
-    { url: 'https://httpbin.org/status/404', title: 'x' },
-    { url: 'https://httpbin.org/status/200', title: 'y' },
-  ]);
-  for (const item of results) seen.add(item.url);
-  assert.equal(seen.has('https://httpbin.org/status/404'), false);
-  assert.equal(seen.has('https://httpbin.org/status/200'), true);
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: unknown) =>
+    String(input).includes('/404')
+      ? new Response('', { status: 404 })
+      : new Response('', { status: 200 })) as typeof fetch;
+  try {
+    const results = await filterReachable([
+      { title: 'x', url: 'https://a.com/404' },
+      { title: 'y', url: 'https://a.com/200' },
+    ]);
+    assert.deepEqual(
+      results.map((r) => r.url),
+      ['https://a.com/200'],
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test('createSearchTool 拦截指向其他 AI 的搜索词', async () => {

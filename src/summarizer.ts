@@ -90,7 +90,7 @@ export function splitBodyAndTags(text: string): { body: string; tags: string[] }
 /** 执行一次「搜索 + 总结」 */
 export async function summarize(
   options: SummarizerOptions,
-  input: { content: string; topic?: string },
+  input: { content: string; topic?: string; thought?: string },
 ): Promise<SummaryResult> {
   const searchLimit = options.searchLimit ?? 5;
   // 最多允许两次搜索，避免模型反复检索耗尽步数而没有输出
@@ -111,9 +111,11 @@ export async function summarize(
   const toolCalls: string[] = [];
   const seenUrls = new Map<string, SearchResult>();
 
-  const question = input.topic
-    ? `主题：${input.topic}\n\n材料：\n${input.content}`
-    : `请总结以下内容：\n${input.content}`;
+  let question = input.topic ? `主题：${input.topic}` : '请总结以下内容';
+  if (input.thought) {
+    question += `\n\n用户要求（尽量满足）：${input.thought}`;
+  }
+  question += `\n\n材料：\n${input.content}`;
 
   const result = ai.streamText({
     model: options.model,

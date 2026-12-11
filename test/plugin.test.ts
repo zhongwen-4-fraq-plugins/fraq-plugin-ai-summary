@@ -161,3 +161,15 @@ test('总结失败时以引用方式回复失败信息', async () => {
   assert.match(message[1].data.text ?? '', /^总结失败：/);
   await ctx.stop();
 });
+
+test('回复触发支持用户想法：想法进入模型提示词', async () => {
+  const model = textModel();
+  const ctx = await setup(model);
+  const quoted = { message_seq: 5, sender_id: 10002, time: 1, segments: inmsg`这是被引用的内容` };
+  await ctx.mock.receiveGroup({ groupId: 20001, userId: 10001 }, [inseg.reply(quoted), ...inmsg`zssm 重点讲性能`]);
+  await waitForSend(ctx);
+  const call = model.doStreamCalls[0];
+  assert.ok(call, '模型应被调用');
+  assert.ok(JSON.stringify(call).includes('用户要求（尽量满足）：重点讲性能'), '提示词应包含用户的想法');
+  await ctx.stop();
+});
