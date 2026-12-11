@@ -1,4 +1,4 @@
-import { filterReachable, toSourceLinks } from '../src/search';
+import { createSearchTool, filterReachable, toSourceLinks } from '../src/search';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -42,4 +42,35 @@ test('filterReachable 剔除 404 链接', async () => {
   for (const item of results) seen.add(item.url);
   assert.equal(seen.has('https://httpbin.org/status/404'), false);
   assert.equal(seen.has('https://httpbin.org/status/200'), true);
+});
+
+test('createSearchTool 拦截指向其他 AI 的搜索词', async () => {
+  const calls: string[] = [];
+  const tool = createSearchTool(
+    {
+      name: 'fake',
+      search: async (query) => {
+        calls.push(query);
+        return [];
+      },
+    },
+    5,
+  );
+  const blocked = (await tool.execute?.({ query: '帮我问 chatgpt 这个问题' }, {
+    toolCallId: 't',
+    abortSignal: undefined,
+  } as never)) as Array<{ title: string; url: string; snippet: string }>;
+  assert.equal(calls.length, 0, '被拦截的搜索词不应到达搜索后端');
+  assert.equal(blocked[0].title, '搜索词无效');
+  const blocked2 = (await tool.execute?.({ query: '问AI一下最新进展' }, {
+    toolCallId: 't',
+    abortSignal: undefined,
+  } as never)) as Array<{ title: string; url: string; snippet: string }>;
+  assert.equal(blocked2[0].title, '搜索词无效');
+  const allowed = (await tool.execute?.({ query: 'codex openai' }, {
+    toolCallId: 't',
+    abortSignal: undefined,
+  } as never)) as Array<{ title: string; url: string; snippet: string }>;
+  assert.equal(calls.length, 1);
+  assert.deepEqual(allowed, []);
 });

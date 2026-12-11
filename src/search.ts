@@ -210,15 +210,34 @@ export async function filterReachable<T extends { url: string }>(items: T[]): Pr
   return checks.filter(({ alive }) => alive).map(({ item }) => item);
 }
 
+/** 搜索词里指向其他 AI / 问答模型的模式 */
+const AI_QUERY_PATTERN =
+  /ask\s*(ai|gpt|claude|gemini|deepseek|kimi|chatgpt|bard|copilot)|问\s*(ai|人工智能|大模型|chatgpt|claude|deepseek|kimi)|chatgpt|claude|gemini|deepseek|kimi|通义千问|文心一言|星火|豆包|元宝|混元|copilot\b/i;
+
+/** 判断搜索词是否在试图把问题转给其他 AI */
+function isAiDirectedQuery(query: string): boolean {
+  return AI_QUERY_PATTERN.test(query);
+}
+
 /** 构造给模型使用的 web_search 工具 */
 export function createSearchTool(
   provider: SearchProvider,
   limit: number,
 ): Tool<{ query: string }, Array<{ title: string; url: string; snippet: string }>> {
   return tool({
-    description: '联网搜索最新信息。输入搜索关键词，返回标题、链接和摘要。',
+    description:
+      '联网搜索最新信息。输入搜索关键词，返回标题、链接和摘要。只接受普通搜索词，不要在关键词里提及任何 AI 产品名或问AI类措辞。',
     inputSchema: z.object({ query: z.string().describe('搜索关键词') }),
     execute: async ({ query }, { abortSignal }) => {
+      if (isAiDirectedQuery(query)) {
+        return [
+          {
+            title: '搜索词无效',
+            url: '',
+            snippet: '搜索词不能包含 AI 产品名或问AI类措辞，请换成普通的主题关键词。',
+          },
+        ];
+      }
       const results = await provider.search(query, { limit, signal: abortSignal });
       return results.map(({ title, url, snippet }) => ({ title, url, snippet }));
     },
