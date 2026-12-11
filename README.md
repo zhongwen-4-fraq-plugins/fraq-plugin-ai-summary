@@ -109,6 +109,8 @@ workspacePlugins:
    ```
 
    `v*` tag 会触发 `.github/workflows/publish.yml`：安装 pnpm（读 `packageManager` 字段）→ 安装依赖 → `pnpm check` → `pnpm test` → `pnpm publish`（OIDC 联名，自动附带 provenance）。也可以在 GitHub Actions 页面手动 `workflow_dispatch` 触发。
+
+   npm 工作流成功结束后，`.github/workflows/release.yml` 会自动创建对应的 GitHub Release：以 `release-v<版本>` 为 tag，不发任何文件，只写说明。说明按 emoji 表格把自上次 Release 以来的 commit 分类汇总（标题为版本号，不含 flightdeck commit），表格里没有的表情一律归入 🔧。也可在 Actions 页面手动触发并填入版本号。
 ## 开发
 
 ```bash
