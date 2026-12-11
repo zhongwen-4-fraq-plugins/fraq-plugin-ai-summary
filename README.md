@@ -91,6 +91,24 @@ workspacePlugins:
 | `searchLimit` | `5` | 每次搜索返回的条数 |
 | `timeoutMs` | `90000` | 单次生成的最长耗时（毫秒） |
 
+## 发布
+
+使用 npm Trusted Publisher 发布，不需要在 CI 里配置 NPM_TOKEN：
+
+1. 在 npmjs.com 上打开包页面 → Settings → Publishing access，添加 Trusted Publisher：
+   - Repository owner: `zhongwen-4-fraq-plugins`
+   - Repository name: `fraq-plugin-ai-summary`
+   - Workflow filename: `publish.yml`
+   - Environment: `release`
+2. 在 GitHub 仓库 Settings → Environments 创建 `release` 环境（无需任何 secret）。
+3. 发版：把 `package.json` 的 version 改好并提交，然后打 tag 推送：
+
+   ```bash
+   git tag v0.0.6
+   git push origin v0.0.6
+   ```
+
+   `v*` tag 会触发 `.github/workflows/publish.yml`：安装 pnpm（读 `packageManager` 字段）→ 安装依赖 → `pnpm check` → `pnpm test` → `pnpm publish`（OIDC 联名，自动附带 provenance）。也可以在 GitHub Actions 页面手动 `workflow_dispatch` 触发。
 ## 开发
 
 ```bash
