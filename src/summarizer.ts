@@ -2,7 +2,7 @@ import { ai } from '@fraqjs/plugin-ai';
 import type { LanguageModel, ToolSet } from 'ai';
 
 import { countTools, type RunStats, type SourceLink } from './format';
-import { createSearchTool, type SearchProvider, type SearchResult, toSourceLinks } from './search';
+import { createSearchTool, filterReachable, type SearchProvider, type SearchResult, toSourceLinks } from './search';
 
 import { randomUUID } from 'node:crypto';
 
@@ -141,7 +141,8 @@ export async function summarize(
   const outputTps = steps.at(-1)?.performance.outputTokensPerSecond;
 
   const { body, tags } = splitBodyAndTags(text);
-  const sources = toSourceLinks([...seenUrls.values()]);
+  const aliveResults = await filterReachable([...seenUrls.values()]);
+  const sources = toSourceLinks(aliveResults);
 
   return {
     body,

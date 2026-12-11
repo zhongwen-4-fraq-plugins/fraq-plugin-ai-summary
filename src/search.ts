@@ -141,22 +141,73 @@ export class TavilyProvider implements SearchProvider {
   }
 }
 
-/** 从搜索结果里取出来源网站名 */
+/** 无标题时给来源兜底的显示名，15 字以内的一句话说明 */
+function fallbackTitle(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, '');
+    if (host.length <= 11) return `${host} 上的网页`;
+    const segment = parsed.pathname.split('/').filter(Boolean).pop() ?? '';
+    const words = decodeURIComponent(segment)
+      .replace(/\.\w+$/, '')
+      .replace(/[-_]+/g, ' ')
+      .trim();
+    if (words.length >= 2) return `${words.slice(0, 8)} 相关页面`;
+  } catch {
+    // 非法 URL 时使用通用描述
+  }
+  return '外部网页';
+}
+
+/** 从搜索结果里取出来源：显示名 + 链接，同名去重 */
 export function toSourceLinks(results: SearchResult[]): SourceLink[] {
   const seen = new Set<string>();
   const links: SourceLink[] = [];
-  for (const { url } of results) {
+  for (const { title, url } of results) {
     if (seen.has(url)) continue;
-    let host = url;
-    try {
-      host = new URL(url).hostname.replace(/^www\./, '');
-    } catch {
-      // 非法 URL 时保留原样
-    }
     seen.add(url);
-    links.push({ name: host, url });
+    const clean = title.replace(/<[^>]+>/g, '').trim();
+    links.push({ name: clean.length > 0 ? clean : fallbackTitle(url), url });
   }
   return links;
+}
+
+const LINK_CHECK_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
+
+/** 单个链接可用性检查：确认失效（404/410）或无法访问时返回 false */
+async function isReachable(url: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      headers: { 'user-agent': LINK_CHECK_UA },
+      signal: controller.signal,
+    });
+    if (response.status === 405 || response.status === 501) {
+      // 服务器不支持 HEAD，改用 GET 确认
+      const retry = await fetch(url, {
+        method: 'GET',
+        redirect: 'follow',
+        headers: { 'user-agent': LINK_CHECK_UA, range: 'bytes=0-0' },
+        signal: controller.signal,
+      });
+      return retry.status !== 404 && retry.status !== 410;
+    }
+    return response.status !== 404 && response.status !== 410;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 剔除已失效（404/410）或无法访问的链接 */
+export async function filterReachable<T extends { url: string }>(items: T[]): Promise<T[]> {
+  const checks = await Promise.all(items.map(async (item) => ({ item, alive: await isReachable(item.url) })));
+  return checks.filter(({ alive }) => alive).map(({ item }) => item);
 }
 
 /** 构造给模型使用的 web_search 工具 */

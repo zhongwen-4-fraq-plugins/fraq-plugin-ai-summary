@@ -45,9 +45,14 @@
 ```
 🔗 数据来源 · 2条
 
-- example.com (https://example.com/a)
-- example.org (https://example.org/b)
+- Codex 上手指南
+https://example.com/a
+
+- OpenAI 官方文档页
+https://example.org/b
 ```
+
+每条来源第一行是网页标题，取不到标题时用 15 字以内的说明代替；链接已做可用性检查，404 或无法访问的链接不会出现。
 
 ## 安装
 

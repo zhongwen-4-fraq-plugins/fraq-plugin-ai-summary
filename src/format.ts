@@ -64,8 +64,8 @@ export function formatChain(stats: RunStats): string {
 /** 第三条消息：数据来源列表；没有来源时返回 undefined */
 export function formatSources(sources: SourceLink[]): string | undefined {
   if (sources.length === 0) return undefined;
-  const lines = sources.map(({ name, url }) => `- ${name} (${url})`);
-  return [`🔗 数据来源 · ${sources.length}条`, '', ...lines].join('\n');
+  const entries = sources.map(({ name, url }) => `- ${name}\n${url}`);
+  return [`🔗 数据来源 · ${sources.length}条`, '', entries.join('\n\n')].join('\n');
 }
 
 /** 把工具调用次数合并成「工具名 x N」 */

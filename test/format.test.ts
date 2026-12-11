@@ -40,14 +40,14 @@ test('formatChain 缺失的数据显示为 -', () => {
   assert.match(text, /TTFT：- \| 总耗时：0ms \| 输出速度：- token\/s/);
 });
 
-test('formatSources 列出来源，没有来源时返回 undefined', () => {
+test('formatSources 每条来源为标题行 + 链接行', () => {
   const text = formatSources([
-    { name: 'example.com', url: 'https://example.com/a' },
-    { name: 'example.org', url: 'https://example.org/b' },
+    { name: 'Codex 上手指南', url: 'https://example.com/a' },
+    { name: 'OpenAI 官方文档页', url: 'https://example.org/b' },
   ]);
   assert.equal(
     text,
-    '🔗 数据来源 · 2条\n\n- example.com (https://example.com/a)\n- example.org (https://example.org/b)',
+    '🔗 数据来源 · 2条\n\n- Codex 上手指南\nhttps://example.com/a\n\n- OpenAI 官方文档页\nhttps://example.org/b',
   );
   assert.equal(formatSources([]), undefined);
 });
