@@ -60,7 +60,8 @@ async function setup(model = textModel(), search?: SearchProvider) {
 async function waitForSend(ctx: MockContext, timeoutMs = 3000): Promise<void> {
   const deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline) {
-    if (ctx.mock.apiCalls.some((c) => c.endpoint.startsWith('send_'))) return;
+    if (ctx.mock.apiCalls.some((c) => c.endpoint === 'send_group_message' || c.endpoint === 'send_private_message'))
+      return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   assert.fail('插件没有在限定时间内发出消息');
@@ -68,7 +69,9 @@ async function waitForSend(ctx: MockContext, timeoutMs = 3000): Promise<void> {
 
 /** 取出最后一次发送的合并转发节点 */
 function lastForwardNodes(ctx: MockContext): Node[] {
-  const call = [...ctx.mock.apiCalls].reverse().find((c) => c.endpoint.startsWith('send_'));
+  const call = [...ctx.mock.apiCalls]
+    .reverse()
+    .find((c) => c.endpoint === 'send_group_message' || c.endpoint === 'send_private_message');
   assert.ok(call, '应至少发送一条消息');
   const message = (call.params as { message: Array<Record<string, unknown>> }).message;
   assert.equal(message[0]?.type, 'forward', '应发送合并转发');
@@ -105,5 +108,28 @@ test('模型没有调用搜索时只发送两条消息', async () => {
   await ctx.mock.receiveGroup({ groupId: 20001, userId: 10001 }, inmsg`zssm codex`);
   await waitForSend(ctx);
   assert.equal(lastForwardNodes(ctx).length, 2);
+  await ctx.stop();
+});
+
+test('触发时先加 /续标识 表情回应，结束后取消', async () => {
+  const ctx = await setup();
+  await ctx.mock.receiveGroup({ groupId: 20001, userId: 10001 }, inmsg`zssm codex`);
+  await waitForSend(ctx);
+  const endpoints = ctx.mock.apiCalls.map((c) => c.endpoint);
+  const reactionCalls = ctx.mock.apiCalls.filter((c) => c.endpoint === 'send_group_message_reaction');
+  assert.ok(reactionCalls.length >= 2, `应有一对表情回应调用，实际 ${reactionCalls.length}`);
+  assert.deepEqual(
+    reactionCalls.map((c) => (c.params as { is_add: boolean; reaction: string; reaction_type: string }).is_add),
+    [true, false],
+  );
+  for (const call of reactionCalls) {
+    const params = call.params as { group_id: number; message_seq: number; reaction: string; reaction_type: string };
+    assert.equal(params.group_id, 20001);
+    assert.equal(params.reaction, '424');
+    assert.equal(params.reaction_type, 'face');
+    assert.equal(params.message_seq, 1);
+  }
+  assert.ok(endpoints.indexOf('send_group_message_reaction') < endpoints.indexOf('send_group_message'));
+  assert.ok(endpoints.lastIndexOf('send_group_message_reaction') > endpoints.indexOf('send_group_message'));
   await ctx.stop();
 });

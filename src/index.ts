@@ -35,14 +35,30 @@ export const AiSummaryPlugin = definePlugin({
     const provider = createProvider(options);
     const logger = ctx.logger;
 
+    /** 处理中标记：/续标识 表情回应，QQ 经典 face id，见 faces.json qSid 424 */
+    const PROCESSING_FACE_ID = '424';
+
+    /** 给触发消息添加或取消表情回应；仅群聊支持，私聊静默跳过 */
+    const reactProcessing = (session: Session, isAdd: boolean) => {
+      if (session.raw.message_scene !== 'group') return Promise.resolve();
+      return ctx.client.send_group_message_reaction({
+        group_id: session.raw.peer_id,
+        message_seq: session.raw.message_seq,
+        reaction: PROCESSING_FACE_ID,
+        reaction_type: 'face',
+        is_add: isAdd,
+      });
+    };
+
     /** 生成并发送三条消息 */
+    /** 生成并发送总结消息；结束后取消处理中表情 */
     const deliver = async (session: Session, content: string, topic?: string) => {
-      if (!content) {
-        await session.reply('没有找到可以总结的内容，请回复一条消息再发送指令，或在指令后加上关键词。');
-        return;
-      }
-      const model = ctx.ai.model(options.model);
       try {
+        if (!content) {
+          await session.reply('没有找到可以总结的内容，请回复一条消息再发送指令，或在指令后加上关键词。');
+          return;
+        }
+        const model = ctx.ai.model(options.model);
         const result = await summarize(
           { model, provider, searchLimit: options.searchLimit, timeoutMs: options.timeoutMs },
           { content, topic },
@@ -54,15 +70,20 @@ export const AiSummaryPlugin = definePlugin({
       } catch (error) {
         logger.warn(`[${command}] 总结失败`, error);
         await session.reply(`总结失败：${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        try {
+          await reactProcessing(session, false);
+        } catch (error) {
+          logger.warn(`[${command}] 取消处理中表情失败`, error);
+        }
       }
     };
-
-    // 触发方式一：回复一条消息，并发送 zssm
     ctx.router
       .rawPattern()
       .arg('reference', param.segment('reply'))
       .arg('action', param.literal(command))
       .execute(async (session, { reference }) => {
+        await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
         const quoted = await readQuotedMessage(ctx, session.raw, reference.data);
         await deliver(session, quoted.content, quoted.topic);
       });
@@ -73,6 +94,7 @@ export const AiSummaryPlugin = definePlugin({
       .alias(...aliases)
       .arg('query', param.greedy())
       .execute(async (session, { query }) => {
+        await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
         await deliver(session, `关键词：${query}`, normalizeTopic(query));
       });
   },
