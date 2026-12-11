@@ -35,29 +35,30 @@ jobs:
             echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 找上一次 npm 发布成功的 commit
+      - name: 找上一次 Release 的 commit
         id: base
         env:
           GH_TOKEN: ${{ github.token }}
-          CURRENT_RUN: ${{ github.event.workflow_run.id }}
         run: |
-          FROM=$(curl -sf \
+          # 上一次已发布的 Release（不含本次将要创建的 release-v<版本>）
+          RELEASES=$(curl -sf \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/publish.yml/runs?status=success&per_page=100" \
-          | node -e '
+            "https://api.github.com/repos/${{ github.repository }}/releases?per_page=100")
+          FROM=$(printf '%s' "$RELEASES" | node -e '
             let data = "";
             process.stdin.on("data", (c) => (data += c));
             process.stdin.on("end", () => {
-              const current = Number(process.argv[1]);
-              const runs = (JSON.parse(data).workflow_runs || []).filter((r) => r.id !== current);
-              console.log(runs.length > 0 ? runs[0].head_sha : "");
+              const releases = JSON.parse(data).filter((r) => !r.draft);
+              console.log(releases.length > 0 ? releases[0].tag_name : "");
             });
-          ' "$CURRENT_RUN")
-          if [ -z "$FROM" ]; then
+          ')
+          if [ -n "$FROM" ] && git rev-parse -q --verify "refs/tags/$FROM" > /dev/null; then
+            echo "from=$FROM" >> "$GITHUB_OUTPUT"
+          else
             FROM=$(git rev-list --max-parents=0 HEAD | tail -1)
+            echo "from=$FROM" >> "$GITHUB_OUTPUT"
           fi
-          echo "from=$FROM" >> "$GITHUB_OUTPUT"
 
       - name: 生成说明
         run: node .github/scripts/release-notes.cjs "${{ steps.base.outputs.from }}" > body.md
