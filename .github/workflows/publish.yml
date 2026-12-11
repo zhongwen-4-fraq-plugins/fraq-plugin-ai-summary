@@ -44,6 +44,11 @@ jobs:
             if pnpm publish --no-git-checks; then
               exit 0
             fi
+            VERSION=$(node -p "require('./package.json').version")
+            if curl -fsSL "https://registry.npmjs.org/fraq-plugin-ai-summary/$VERSION" > /dev/null 2>&1; then
+              echo "版本 $VERSION 已存在于 npm，跳过重复发布"
+              exit 0
+            fi
             echo "第 $i 次发布失败，60 秒后重试（透明日志 5xx 为服务端瞬时故障）"
             sleep 60
           done

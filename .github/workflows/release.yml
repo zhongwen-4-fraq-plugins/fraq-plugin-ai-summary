@@ -47,28 +47,29 @@ jobs:
       - name: 收集 commit 并生成说明
         id: notes
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          trap 'echo "::error::说明生成失败：第 $LINENO 行，退出码 $?"' ERR
           FROM="${{ steps.base.outputs.from }}"
           : > body.md
 
-          # 前缀 -> emoji；表格里没有的前缀一律 🔧
+          # 前缀 -> emoji；表格里没有的前缀一律 U{1F527}
           emoji_for() {
             case "$1" in
-              feat) echo "✨" ;;
-              fix) echo "🐛" ;;
-              perf) echo "⚡" ;;
-              docs) echo "📝" ;;
-              *) echo "🔧" ;;
+              feat) echo '✨' ;;
+              fix) echo '🐛' ;;
+              perf) echo '⚡' ;;
+              docs) echo '📝' ;;
+              *) echo '🔧' ;;
             esac
           }
 
           declare -A GROUPS
-          while IFS='|' read -r sha subject; do
-            [ -z "$sha" ] && continue
-            case "$subject" in
-              *flightdeck*) continue ;;
-              Merge\ *) continue ;;
-            esac
+          mapfile -t LOG_LINES < <(git log --pretty='%H|%s' "$FROM..HEAD")
+          for line in "${LOG_LINES[@]}"; do
+            sha="${line%%|*}"
+            subject="${line#*|}"
+            if [[ "$subject" == *flightdeck* ]]; then continue; fi
+            if [[ "$subject" == Merge\ * ]]; then continue; fi
             prefix="${subject#\[}"
             prefix="${prefix%%]*}"
             prefix=$(echo "$prefix" | tr '[:upper:]' '[:lower:]')
@@ -79,9 +80,7 @@ jobs:
             subject="${subject#*\]}"
             subject="${subject# }"
             GROUPS["$e"]+="- $subject"$'\n'
-          done <<EOF
-          $(git log --pretty='%H|%s' "$FROM..HEAD")
-          EOF
+          done
 
           # 分区顺序与说明来自表格（Emoji,含义）
           ORDER=("🎉" "✨" "🐛" "⚡" "💥" "📝" "🔧" "👏" "⚠️" "🔒")
@@ -89,7 +88,7 @@ jobs:
           FIRST=1
           for i in "${!ORDER[@]}"; do
             key="${ORDER[$i]}"
-            [ -z "${GROUPS[$key]:-}" ] && continue
+            if [ -z "${GROUPS[$key]:-}" ]; then continue; fi
             if [ "$FIRST" -eq 1 ]; then FIRST=0; else echo >> body.md; fi
             echo "## ${key}${TITLES[$i]}" >> body.md
             echo >> body.md
