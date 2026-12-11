@@ -39,4 +39,12 @@ jobs:
         run: pnpm test
 
       - name: 发布到 npm
-        run: pnpm publish --no-git-checks
+        run: |
+          for i in 1 2 3; do
+            if pnpm publish --no-git-checks; then
+              exit 0
+            fi
+            echo "第 $i 次发布失败，60 秒后重试（透明日志 5xx 为服务端瞬时故障）"
+            sleep 60
+          done
+          exit 1
