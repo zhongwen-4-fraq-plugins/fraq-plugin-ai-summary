@@ -133,3 +133,31 @@ test('触发时先加 /续标识 表情回应，结束后取消', async () => {
   assert.ok(endpoints.lastIndexOf('send_group_message_reaction') > endpoints.indexOf('send_group_message'));
   await ctx.stop();
 });
+
+test('总结失败时以引用方式回复失败信息', async () => {
+  const brokenModel = {
+    specificationVersion: 'v4' as const,
+    provider: 'fake',
+    modelId: 'broken-model',
+    async doStream() {
+      throw new Error('provider exploded');
+    },
+  } as never;
+  const ctx = createMockContext({ logHandler: () => {} });
+  ctx.install(AiPlugin, {
+    providers: { fake: { models: { 'broken-model': brokenModel } } },
+    defaultModel: 'fake/broken-model',
+  });
+  ctx.install(AiSummaryPlugin);
+  await ctx.start();
+  await ctx.mock.receiveGroup({ groupId: 20001, userId: 10001 }, inmsg`zssm codex`);
+  await waitForSend(ctx);
+  const call = [...ctx.mock.apiCalls].reverse().find((c) => c.endpoint === 'send_group_message');
+  assert.ok(call, '应发送失败提示');
+  const message = (call.params as { message: Array<{ type: string; data: { text?: string } }> }).message;
+  assert.equal(message[0].type, 'reply', '失败回复应带引用段');
+  assert.equal((message[0].data as { message_seq: number }).message_seq, 1);
+  assert.equal(message[1].type, 'text');
+  assert.match(message[1].data.text ?? '', /^总结失败：/);
+  await ctx.stop();
+});

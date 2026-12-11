@@ -50,7 +50,6 @@ export const AiSummaryPlugin = definePlugin({
       });
     };
 
-    /** 生成并发送三条消息 */
     /** 生成并发送总结消息；结束后取消处理中表情 */
     const deliver = async (session: Session, content: string, topic?: string) => {
       try {
@@ -69,7 +68,8 @@ export const AiSummaryPlugin = definePlugin({
         await session.reply(buildForward(session, messages));
       } catch (error) {
         logger.warn(`[${command}] 总结失败`, error);
-        await session.reply(`总结失败：${error instanceof Error ? error.message : String(error)}`);
+        const detail = error instanceof Error ? error.message : String(error);
+        await session.reply(`总结失败：${detail}`, { withQuote: true });
       } finally {
         try {
           await reactProcessing(session, false);
