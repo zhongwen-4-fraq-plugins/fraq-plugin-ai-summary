@@ -2,31 +2,28 @@
 
 ## State
 
-已发布到 my-fraq-app 并通过启动验证（2026-12-11），等待真实 QQ 消息验证。
+v2026121104 已发布到 my-fraq-app 并重启加载（2026-12-11），含处理中表情回应，等待真实 QQ 消息验证。
 
 ## Next
 
-- 在真实 QQ 环境里用 `zssm` 回复触发与参数触发各验证一次（激活前缀为 `/`，输入为 `/zssm`）
+- 在真实 QQ 环境验证：`/zssm` 触发后出现「/续标识」表情回应，总结完成后自动取消
 
 ## Progress
 
 - 插件功能完成：回复触发 + 参数触发 + 合并转发（总结 / 工具链 / 数据来源）
-- `pnpm test` 17 项通过；`biome check` 与 `tsc --noEmit` 干净；`pnpm build` 成功
-- 真实模型端到端：glm-5.4 + Bing，约 20 秒，2 次搜索，5 条来源
-- 已安装到 D:\bot\fraq-plugins\my-fraq-app：workspacePlugins 挂载、fraq.yml 已配置、应用已重启并加载（日志确认 injects AiService）
-- 安装副本为源码 Junction，dist 哈希与源码一致；机器人连接正常（get_login_info retcode 0）
+- 新增处理中标记：触发时给消息加「/续标识」（face 424）表情回应，总结结束（含失败）后取消；仅群聊生效
+- `pnpm test` 18 项通过（含表情回应顺序断言）；`biome check` 与 `tsc --noEmit` 干净；`pnpm build` 成功
+- 已重启 my-fraq-app（pid 48028），插件加载正常，websocket 已连接
+- 安装副本 dist 哈希与源码一致
 
 ## Read now
 
-- `src/summarizer.ts`（搜索次数上限与统计逻辑）
-- `src/index.ts`（路由与被引用消息读取）
+- `src/index.ts`（reactProcessing 与 deliver 的 finally 清理）
 
 ## Read if
 
-- 调整搜索后端时：`src/search.ts`
-- 调整输出格式时：`src/format.ts` 与 `test/format.test.ts`
-- 涉及安装或加载失败时：`knowledge/fraq/workspace-plugin-install.md`
+- 表现异常时：`knowledge/fraq/workspace-plugin-install.md`（安装与验证方法）
 
 ## Open questions
 
-- 模型偶尔不按 `TAGS:` 格式输出，当前回退为默认标签
+- 「/续标识」回应在 QQ 客户端的实际显示效果与取消时机是否自然
