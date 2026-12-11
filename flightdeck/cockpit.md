@@ -4,11 +4,11 @@ Focus: 用 zssm 指令对消息或关键词做联网搜索与 AI 总结，以合
 
 ## In flight
 
-- ai-summary-plugin：功能完成，已通过测试与真实模型验证
+- ai-summary-plugin：已装进 my-fraq-app 并通过启动验证，待真实 QQ 消息验证
 
 ## Next
 
-- 真实 QQ 环境验证两种触发方式
+- 真实 QQ 环境验证 `/zssm` 两种触发方式
 
 ## Open questions
 
