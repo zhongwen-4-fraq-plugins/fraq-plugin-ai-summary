@@ -74,6 +74,10 @@ jobs:
             prefix=$(echo "$prefix" | tr '[:upper:]' '[:lower:]')
             first="${prefix%%/*}"
             e=$(emoji_for "$first")
+            # 去掉 commit 标题里的 [前缀] 及其后空格
+            subject="${subject#\[}"
+            subject="${subject#*\]}"
+            subject="${subject# }"
             GROUPS["$e"]+="- $subject"$'\n'
           done <<EOF
           $(git log --pretty='%H|%s' "$FROM..HEAD")
