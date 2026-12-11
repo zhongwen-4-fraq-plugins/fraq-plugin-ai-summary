@@ -6,8 +6,8 @@ on:
     types: [completed]
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Release 标题里的版本号（如 0.0.5），留空则取 package.json 的 version'
+      version:
+        description: 'Release 标题（版本号，如 0.6.0），留空则取 package.json 的 version'
         required: false
         type: string
 
@@ -18,7 +18,8 @@ jobs:
   release:
     name: 生成说明并创建 Release
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch'
+    # 必须等 npm 发布工作流成功后才运行；手动触发不受限
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -28,60 +29,40 @@ jobs:
       - name: 确定版本号
         id: version
         run: |
-          if [ -n "${{ inputs.tag }}" ]; then
-            echo "version=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
           else
             echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 找上一次成功发布 Release 的 commit
+      - name: 找上一次 npm 发布成功的 commit
         id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN: ${{ github.event.workflow_run.id }}
         run: |
-          LAST=$(git describe --tags --match 'release-v*' --abbrev=0 2>/dev/null || true)
-          if [ -n "$LAST" ]; then
-            echo "from=$LAST" >> "$GITHUB_OUTPUT"
-          else
-            echo "from=$(git rev-list --max-parents=0 HEAD | tail -1)" >> "$GITHUB_OUTPUT"
+          FROM=$(curl -sf \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/publish.yml/runs?status=success&per_page=100" \
+          | node -e '
+            let data = "";
+            process.stdin.on("data", (c) => (data += c));
+            process.stdin.on("end", () => {
+              const current = Number(process.argv[1]);
+              const runs = (JSON.parse(data).workflow_runs || []).filter((r) => r.id !== current);
+              console.log(runs.length > 0 ? runs[0].head_sha : "");
+            });
+          ' "$CURRENT_RUN")
+          if [ -z "$FROM" ]; then
+            FROM=$(git rev-list --max-parents=0 HEAD | tail -1)
           fi
+          echo "from=$FROM" >> "$GITHUB_OUTPUT"
 
-      - name: 收集 commit 并生成说明
+      - name: 生成说明
         id: notes
         run: |
-          FROM="${{ steps.base.outputs.from }}"
-          git log --pretty='%H|%s' "$FROM..HEAD" > commits.txt
-          node - <<'JS'
-          const fs = require('fs');
-          const lines = fs.readFileSync('commits.txt', 'utf8').split('\n').filter(Boolean);
-          const ORDER = ['🎉', '✨', '🐛', '⚡', '💥', '📝', '🔧', '👏', '⚠️', '🔒'];
-          const TITLES = ['Release Highlights', 'New Feature', 'Bug Fixes', 'Performance', 'Breaking Changes', 'Documentation', 'Chores/Dependencies', 'Acknowledgements', 'Notes/Deprecations', 'Security Fixes'];
-          const EMOJI = { feat: '✨', fix: '🐛', perf: '⚡', docs: '📝' };
-          const groups = {};
-          for (const line of lines) {
-            const i = line.indexOf('|');
-            const subject = line.slice(i + 1);
-            if (subject.includes('flightdeck')) continue;
-            if (subject.startsWith('Merge ')) continue;
-            let prefix = subject;
-            if (subject.startsWith('[')) prefix = subject.slice(1, subject.indexOf(']'));
-            const first = prefix.split('/')[0].toLowerCase();
-            const emoji = EMOJI[first] || '🔧';
-            let text = subject;
-            if (subject.startsWith('[')) text = subject.slice(subject.indexOf(']') + 1).trimStart();
-            (groups[emoji] ||= []).push('- ' + text);
-          }
-                    let body = '';
-          let firstSection = true;
-          for (let i = 0; i < ORDER.length; i++) {
-            const items = groups[ORDER[i]];
-            if (!items) continue;
-            if (firstSection) firstSection = false; else body += '\n';
-            body += `## ${ORDER[i]}${TITLES[i]}\n\n`;
-            body += items.join('\n');
-            body += '\n';
-          }
-          body = body.trimEnd();
-          fs.writeFileSync('body.md', body);
-          JS
+          node .github/scripts/release-notes.cjs "${{ steps.base.outputs.from }}" > body.md
           {
             echo 'body<<SECTION_BODY'
             cat body.md
