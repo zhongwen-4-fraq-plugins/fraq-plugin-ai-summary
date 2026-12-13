@@ -2,26 +2,26 @@
 
 ## State
 
-Release 工作流范围改为「从上一次 Release 取 commit」，已推送 main（3c4798e，2026-12-11），待下次发版验证。
+v0.6.1 已发 npm + GitHub Release（2026-12-13）。搜索质量修复完成。
 
 ## Next
 
-- 下次发版时观察 Release 说明范围是否从 release-vX.Y.Z 起算
+- 无；等下一个需求
 
 ## Progress
 
-- npm 发布：Trusted Publisher + OIDC，3 次重试 + 版本已存在即幂等成功
-- Release：workflow_run 等发布成功后触发；标题为版本号；说明由 .github/scripts/release-notes.cjs 生成；body 用 body_path 传递
-- 说明范围改为通过 releases API 取最近非 draft 的 tag 名（原为 npm 成功 run 的 head_sha）；本地无该 tag 时回退首 commit
-- 0.6.0 已发 npm + GitHub Release；pnpm check 干净；pnpm test 25 项通过
+- Bing 搜索默认 mkt=en-US + ensearch=1，无结果回退 zh-CN 重查；提示词要求模型用完整词搜索
+- 0.6.1 发版链路验证通过：npm success + Release success，说明范围从 release-v0.6.0 起算正确
+- Release 说明实测：Bug Fixes（本次修复）+ Chores/Dependencies（上次遗留），分区排版正常
+- pnpm test 25 项通过；check 干净；应用运行中（pid 13716），dist 哈希一致
 
 ## Read now
 
-- `.github/workflows/release.yml`（base 步骤的 releases API 查询）
-- `.github/scripts/release-notes.cjs`
+- `src/search.ts`（BingProvider 的 ensearch 与回退逻辑）
 
 ## Read if
 
+- 搜索结果异常时：`knowledge/github/bing-market-pitfall.md`
 - 多行输出/delimiter 报错时：`knowledge/github/release-notes-from-commits.md`
 
 ## Open questions
