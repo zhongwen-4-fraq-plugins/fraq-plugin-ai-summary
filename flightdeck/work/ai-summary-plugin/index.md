@@ -2,28 +2,30 @@
 
 ## State
 
-v0.6.1 已发 npm + GitHub Release（2026-12-13）。搜索质量修复完成。
+v0.7.0 已发 npm + GitHub Release，并部署到 my-fraq-app（pid 47824）。新增 Playwright 搜索后端。
 
 ## Next
 
-- 无；等下一个需求
+- 用户实测 `zssm` 搜索质量（需先在 fraq.yml 配 searchProvider: playwright）
 
 ## Progress
 
-- Bing 搜索默认 mkt=en-US + ensearch=1，无结果回退 zh-CN 重查；提示词要求模型用完整词搜索
-- 0.6.1 发版链路验证通过：npm success + Release success，说明范围从 release-v0.6.0 起算正确
-- Release 说明实测：Bug Fixes（本次修复）+ Chores/Dependencies（上次遗留），分区排版正常
-- pnpm test 25 项通过；check 干净；应用运行中（pid 13716），dist 哈希一致
+- 新增 PlaywrightProvider：本机 Chrome 渲染 Bing，zh-CN 优先、不相关切 en-US，跳转链接解 base64 还原真实 URL
+- searchProvider 可选 bing（默认）/ playwright / duckduckgo / tavily
+- v0.7.0 发版链路验证通过（npm success + Release success）；说明含 New Feature + Bug Fixes 分区
+- 已部署 my-fraq-app（pid 47824），dist 哈希一致
+- pnpm test 25 项通过；check 干净
 
 ## Read now
 
-- `src/search.ts`（BingProvider 的 ensearch 与回退逻辑）
+- `src/search.ts`（PlaywrightProvider、unwrapBingRedirect、looksIrrelevant）
 
 ## Read if
 
-- 搜索结果异常时：`knowledge/github/bing-market-pitfall.md`
-- 多行输出/delimiter 报错时：`knowledge/github/release-notes-from-commits.md`
+- Playwright 相关问题时：`knowledge/github/playwright-search-backend.md`
+- Bing 市场坑时：`knowledge/github/bing-market-pitfall.md`
 
 ## Open questions
 
 - 模型偶尔不按 `TAGS:` 格式输出，当前回退为默认标签
+- Playwright 后端每次搜索启动浏览器，3-6 秒开销
