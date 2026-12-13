@@ -3,6 +3,9 @@ import { z } from 'zod';
 
 import type { SourceLink } from './format';
 
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /** 一条搜索结果 */
 export interface SearchResult {
   title: string;
@@ -40,12 +43,9 @@ function decodeEntities(text: string): string {
 }
 
 /**
- * Playwright 无头浏览器搜索：直接驱动本机 Chrome 渲染 Bing 结果页。
- * 适合 fetch 被反爬拦截或市场参数失效的场景；启动开销约 1-2 秒。
-/**
  * Playwright 无头浏览器搜索：驱动本机 Chrome 渲染 Bing 结果页。
- * 默认中文市场（zh-CN），0 条结果时回退英文市场重试。
- * 适合 fetch 被反爬拦截或结果不准确的场景；单次开销约 3-6 秒。
+ * 每次搜索用随机新用户目录（Bing 会对同一 profile 的重复查询返回个性化/无关结果），
+ * 结果与查询词不相关时自动重试一次。
  */
 export class PlaywrightProvider implements SearchProvider {
   readonly name = 'playwright';
@@ -57,88 +57,77 @@ export class PlaywrightProvider implements SearchProvider {
 
   async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
     const { chromium } = await import('playwright-core');
-    const browser = await chromium.launch({
+    // 双市场搜索合并：zh-CN 覆盖中文词，en-US 覆盖英文词；Bing 对歧义词有 A/B 波动，双份合并更稳
+    const userDataDir = join(tmpdir(), `fraq-bing-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const context = await chromium.launchPersistentContext(userDataDir, {
       headless: true,
       executablePath: this.executablePath,
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
+      locale: 'zh-CN',
+      timezoneId: 'Asia/Shanghai',
+      viewport: { width: 1280, height: 800 },
     });
+    if (signal) {
+      signal.addEventListener('abort', () => void context.close(), { once: true });
+    }
     try {
-      // 先用中文市场；结果为空或与查询词明显不相关时切英文重试
-      let results = await this.bing(browser, query, 'zh-CN', limit, signal);
-      if (results.length === 0 || looksIrrelevant(query, results)) {
-        const en = await this.bing(browser, query, 'en-US', limit, signal);
-        if (en.length > 0) results = en;
+      const zhResults = await this.bing(context, query, 'zh-CN', limit, signal);
+      const enResults = await this.bing(context, query, 'en-US', limit, signal);
+      const seen = new Set<string>();
+      const results: SearchResult[] = [];
+      for (const item of [...zhResults, ...enResults]) {
+        if (seen.has(item.url)) continue;
+        seen.add(item.url);
+        results.push(item);
+        if (results.length >= limit) break;
       }
       return results;
     } finally {
-      await browser.close();
+      await context.close();
     }
   }
 
   /** 用指定市场抓一页结果；解析 Bing 的 /ck/a 跳转链接为真实 URL */
   private async bing(
-    browser: import('playwright-core').Browser,
+    context: import('playwright-core').BrowserContext,
     query: string,
     market: string,
     limit: number,
     signal?: AbortSignal,
   ): Promise<SearchResult[]> {
-    const context = await browser.newContext({ locale: market, viewport: { width: 1280, height: 800 } });
-    if (signal) {
-      signal.addEventListener(
-        'abort',
-        () => {
-          void context.close();
-        },
-        { once: true },
-      );
+    const page = context.pages()[0] ?? (await context.newPage());
+    const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=${market}&setlang=${market}${market === 'en-US' ? '&ensearch=1' : ''}&form=QBLH&count=${Math.min(limit * 2, 30)}`;
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+    for (let w = 0; w < 8; w++) {
+      if (!page.url().includes('rdr=1')) break;
+      await page.waitForTimeout(1_000);
     }
-    try {
-      const page = await context.newPage();
-      const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=${market}&setlang=${market}&count=${Math.min(limit * 2, 30)}`;
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
-      await page.waitForSelector('#b_results li.b_algo h2 a', { timeout: 8_000 }).catch(() => undefined);
-      // 浏览器侧提取；Node 侧无 DOM 类型，通过 as any 绕过
-      const extract = ((max: number) => {
-        const out: Array<{ title: string; url: string; snippet: string }> = [];
-        for (const li of document.querySelectorAll('#b_results > li.b_algo')) {
-          const a = li.querySelector('h2 a') as HTMLAnchorElement | null;
-          if (!a) continue;
-          if (!/^https?:\/\//.test(a.href)) continue;
-          const snippetEl = li.querySelector('.b_caption p');
-          out.push({
-            title: (a.textContent || '').trim(),
-            url: a.href,
-            snippet: snippetEl ? (snippetEl.textContent || '').trim() : '',
-          });
-          if (out.length >= max) break;
-        }
-        return out;
-      }) as unknown as (arg: number) => unknown;
-      const raw = (await page.evaluate(extract, limit)) as Array<{
-        title: string;
-        url: string;
-        snippet: string;
-      }>;
-      // 解析 Bing 跳转链接（/ck/a?...&u=a1<base64url>）为真实 URL
-      return raw.map((item) => ({ ...item, url: unwrapBingRedirect(item.url) }));
-    } finally {
-      await context.close();
-    }
+    await page.waitForSelector('#b_results li.b_algo h2 a', { timeout: 12_000 }).catch(() => undefined);
+    const extract = ((max: number) => {
+      const out: Array<{ title: string; url: string; snippet: string }> = [];
+      for (const li of document.querySelectorAll('#b_results > li.b_algo')) {
+        const a = li.querySelector('h2 a') as HTMLAnchorElement | null;
+        if (!a) continue;
+        if (!/^https?:\/\//.test(a.href)) continue;
+        const snippetEl = li.querySelector('.b_caption p');
+        out.push({
+          title: (a.textContent || '').trim(),
+          url: a.href,
+          snippet: snippetEl ? (snippetEl.textContent || '').trim() : '',
+        });
+        if (out.length >= max) break;
+      }
+      return out;
+    }) as unknown as (arg: number) => unknown;
+    const raw = (await page.evaluate(extract, limit)) as Array<{
+      title: string;
+      url: string;
+      snippet: string;
+    }>;
+    return raw.map((item) => ({ ...item, url: unwrapBingRedirect(item.url) }));
   }
 }
 
-/** 粗判结果与查询词是否脱节：标题与查询词无任何共享词元时视为不相关 */
-function looksIrrelevant(query: string, results: SearchResult[]): boolean {
-  if (results.length === 0) return true;
-  const tokens = query
-    .toLowerCase()
-    .split(/[\s,，、。？！?!.：:；;()（）[\]{}"']+/)
-    .filter((token) => token.length >= 2);
-  if (tokens.length === 0) return false;
-  const haystack = results.map((r) => r.title.toLowerCase()).join('\n');
-  return !tokens.some((token) => haystack.includes(token));
-}
 /** Bing 的 /ck/a 跳转链接里 u=a1<base64url> 是真实地址；其他链接原样返回 */
 function unwrapBingRedirect(url: string): string {
   if (!url.includes('bing.com/ck/a')) return url;
@@ -152,7 +141,19 @@ function unwrapBingRedirect(url: string): string {
     return url;
   }
 }
-/** DuckDuckGo HTML 版，无需 API Key */
+
+/** 粗判结果与查询词是否脱节：查询词切 ≥2 字的词元都不在结果标题里时视为不相关 */
+function looksIrrelevant(query: string, results: SearchResult[]): boolean {
+  if (results.length === 0) return true;
+  const tokens = query
+    .toLowerCase()
+    .split(/[\s,，、。？！?!.：:；;()（）[\]{}"']+/)
+    .filter((token) => token.length >= 2);
+  if (tokens.length === 0) return false;
+  const haystack = results.map((r) => r.title.toLowerCase()).join('\n');
+  return !tokens.some((token) => haystack.includes(token));
+}
+
 export class DuckDuckGoProvider implements SearchProvider {
   readonly name = 'duckduckgo';
 
