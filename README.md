@@ -86,10 +86,21 @@ workspacePlugins:
 | `command` | `zssm` | 指令名 |
 | `aliases` | `[]` | 指令别名 |
 | `model` | AI 插件的默认模型 | 指定模型，可填别名或 `提供商/模型名` |
-| `searchProvider` | `duckduckgo` | 搜索后端，可选 `duckduckgo`、`tavily` |
+| `searchProvider` | `bing` | 搜索后端，可选 `bing`、`playwright`、`duckduckgo`、`tavily` |
 | `tavilyApiKey` | 无 | 使用 `tavily` 时必填 |
 | `searchLimit` | `5` | 每次搜索返回的条数 |
 | `timeoutMs` | `90000` | 单次生成的最长耗时（毫秒） |
+
+## 搜索后端
+
+| 后端 | 需要配置 | 特点 |
+| --- | --- | --- |
+| `bing`（默认） | 无 | 直接抓取 Bing 结果页，速度快（约 1 秒）；短技术词可能受市场本地化影响 |
+| `playwright` | 本机已装 Chrome | 无头浏览器渲染 Bing，中文优先、结果不相关时自动切英文市场，返回真实链接；单次 3-6 秒 |
+| `duckduckgo` | 无 | DuckDuckGo HTML 版；可用性因网络环境而异 |
+| `tavily` | `tavilyApiKey` | Tavily 搜索 API，结果质量稳定 |
+
+Playwright 后端需要本机已安装 Chrome（默认路径 `C:/Program Files/Google/Chrome/Application/chrome.exe`），且部署机器允许启动浏览器进程。适合部署在桌面或带 GUI 的环境。
 
 ## 发布
 
