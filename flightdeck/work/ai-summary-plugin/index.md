@@ -2,30 +2,28 @@
 
 ## State
 
-v0.7.0 已发 npm + GitHub Release，并部署到 my-fraq-app（pid 47824）。新增 Playwright 搜索后端。
+v0.7.1 已发 npm + GitHub Release，Playwright 双市场搜索修复完成。应用运行中（pid 16164）。
 
 ## Next
 
-- 用户实测 `zssm` 搜索质量（需先在 fraq.yml 配 searchProvider: playwright）
+- 用户在 QQ 实测 zssm 搜索质量（需确认 fraq.yml 的 searchProvider 配置）
 
 ## Progress
 
-- 新增 PlaywrightProvider：本机 Chrome 渲染 Bing，zh-CN 优先、不相关切 en-US，跳转链接解 base64 还原真实 URL
-- searchProvider 可选 bing（默认）/ playwright / duckduckgo / tavily
-- v0.7.0 发版链路验证通过（npm success + Release success）；说明含 New Feature + Bug Fixes 分区
-- 已部署 my-fraq-app（pid 47824），dist 哈希一致
-- pnpm test 25 项通过；check 干净
+- Playwright 搜索最终方案：随机 profile + 双市场合并（zh-CN + en-US 去重）+ rdr 重定向等待 + 跳转链接解析
+- v0.7.1 发版链路验证通过（npm success + Release success，说明从上一次 Release 起算正确）
+- pnpm test 25 项通过；check 干净；build 23kB
+- 应用运行中（pid 16164），dist 哈希一致
 
 ## Read now
 
-- `src/search.ts`（PlaywrightProvider、unwrapBingRedirect、looksIrrelevant）
+- `src/search.ts`（PlaywrightProvider 双市场合并 + unwrapBingRedirect + looksIrrelevant）
 
 ## Read if
 
-- Playwright 相关问题时：`knowledge/github/playwright-search-backend.md`
 - Bing 市场坑时：`knowledge/github/bing-market-pitfall.md`
+- Playwright 相关问题时：`knowledge/github/playwright-search-backend.md`
 
 ## Open questions
 
-- 模型偶尔不按 `TAGS:` 格式输出，当前回退为默认标签
-- Playwright 后端每次搜索启动浏览器，3-6 秒开销
+- `pr是什么药` 这类歧义词即使双市场合并也可能全返回 Premiere（Bing A/B 的 zh-CN 侧）——AI 模型可以自行判断含义
