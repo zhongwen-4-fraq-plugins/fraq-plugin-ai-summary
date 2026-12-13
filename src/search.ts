@@ -38,6 +38,120 @@ function decodeEntities(text: string): string {
     return named[entity.toLowerCase()] ?? whole;
   });
 }
+
+/**
+ * Playwright 无头浏览器搜索：直接驱动本机 Chrome 渲染 Bing 结果页。
+ * 适合 fetch 被反爬拦截或市场参数失效的场景；启动开销约 1-2 秒。
+/**
+ * Playwright 无头浏览器搜索：驱动本机 Chrome 渲染 Bing 结果页。
+ * 默认中文市场（zh-CN），0 条结果时回退英文市场重试。
+ * 适合 fetch 被反爬拦截或结果不准确的场景；单次开销约 3-6 秒。
+ */
+export class PlaywrightProvider implements SearchProvider {
+  readonly name = 'playwright';
+
+  constructor(
+    private readonly executablePath = 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    private readonly baseUrl = 'https://www.bing.com/search',
+  ) {}
+
+  async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
+    const { chromium } = await import('playwright-core');
+    const browser = await chromium.launch({
+      headless: true,
+      executablePath: this.executablePath,
+      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    });
+    try {
+      // 先用中文市场；结果为空或与查询词明显不相关时切英文重试
+      let results = await this.bing(browser, query, 'zh-CN', limit, signal);
+      if (results.length === 0 || looksIrrelevant(query, results)) {
+        const en = await this.bing(browser, query, 'en-US', limit, signal);
+        if (en.length > 0) results = en;
+      }
+      return results;
+    } finally {
+      await browser.close();
+    }
+  }
+
+  /** 用指定市场抓一页结果；解析 Bing 的 /ck/a 跳转链接为真实 URL */
+  private async bing(
+    browser: import('playwright-core').Browser,
+    query: string,
+    market: string,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<SearchResult[]> {
+    const context = await browser.newContext({ locale: market, viewport: { width: 1280, height: 800 } });
+    if (signal) {
+      signal.addEventListener(
+        'abort',
+        () => {
+          void context.close();
+        },
+        { once: true },
+      );
+    }
+    try {
+      const page = await context.newPage();
+      const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=${market}&setlang=${market}&count=${Math.min(limit * 2, 30)}`;
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+      await page.waitForSelector('#b_results li.b_algo h2 a', { timeout: 8_000 }).catch(() => undefined);
+      // 浏览器侧提取；Node 侧无 DOM 类型，通过 as any 绕过
+      const extract = ((max: number) => {
+        const out: Array<{ title: string; url: string; snippet: string }> = [];
+        for (const li of document.querySelectorAll('#b_results > li.b_algo')) {
+          const a = li.querySelector('h2 a') as HTMLAnchorElement | null;
+          if (!a) continue;
+          if (!/^https?:\/\//.test(a.href)) continue;
+          const snippetEl = li.querySelector('.b_caption p');
+          out.push({
+            title: (a.textContent || '').trim(),
+            url: a.href,
+            snippet: snippetEl ? (snippetEl.textContent || '').trim() : '',
+          });
+          if (out.length >= max) break;
+        }
+        return out;
+      }) as unknown as (arg: number) => unknown;
+      const raw = (await page.evaluate(extract, limit)) as Array<{
+        title: string;
+        url: string;
+        snippet: string;
+      }>;
+      // 解析 Bing 跳转链接（/ck/a?...&u=a1<base64url>）为真实 URL
+      return raw.map((item) => ({ ...item, url: unwrapBingRedirect(item.url) }));
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+/** 粗判结果与查询词是否脱节：标题与查询词无任何共享词元时视为不相关 */
+function looksIrrelevant(query: string, results: SearchResult[]): boolean {
+  if (results.length === 0) return true;
+  const tokens = query
+    .toLowerCase()
+    .split(/[\s,，、。？！?!.：:；;()（）[\]{}"']+/)
+    .filter((token) => token.length >= 2);
+  if (tokens.length === 0) return false;
+  const haystack = results.map((r) => r.title.toLowerCase()).join('\n');
+  return !tokens.some((token) => haystack.includes(token));
+}
+/** Bing 的 /ck/a 跳转链接里 u=a1<base64url> 是真实地址；其他链接原样返回 */
+function unwrapBingRedirect(url: string): string {
+  if (!url.includes('bing.com/ck/a')) return url;
+  const match = /[?&]u=a1([^&]+)/.exec(url);
+  if (!match) return url;
+  try {
+    const base64 = match[1].replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = Buffer.from(base64, 'base64').toString('utf8');
+    return /^https?:\/\//.test(decoded) ? decoded : url;
+  } catch {
+    return url;
+  }
+}
 /** DuckDuckGo HTML 版，无需 API Key */
 export class DuckDuckGoProvider implements SearchProvider {
   readonly name = 'duckduckgo';
