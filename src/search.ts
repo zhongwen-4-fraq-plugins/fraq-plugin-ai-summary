@@ -82,19 +82,37 @@ export class BingProvider implements SearchProvider {
   constructor(private readonly baseUrl = 'https://www.bing.com/search') {}
 
   async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
-    const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&setlang=zh-CN&count=${Math.min(limit * 2, 30)}`;
+    // ensearch=1 强制国际版结果，避免短技术词被本地化成无关内容
+    const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=en-US&setlang=en-US&ensearch=1&count=${Math.min(limit * 2, 30)}`;
     const response = await fetch(url, {
       headers: {
         'user-agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
         accept: 'text/html,application/xhtml+xml',
-        'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        'accept-language': 'en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7',
       },
       signal,
     });
     if (!response.ok) throw new Error(`Bing 搜索失败：HTTP ${response.status}`);
     const html = await response.text();
-    return parseBing(html).slice(0, limit);
+    const results = parseBing(html).slice(0, limit);
+    if (results.length > 0) return results;
+    // 国际版无结果时退回中文市场再试一次
+    const fallback = await fetch(
+      `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=zh-CN&setlang=zh-CN&count=${Math.min(limit * 2, 30)}`,
+      { headers: this.fallbackHeaders(), signal },
+    );
+    if (!fallback.ok) throw new Error(`Bing 搜索失败：HTTP ${fallback.status}`);
+    return parseBing(await fallback.text()).slice(0, limit);
+  }
+
+  private fallbackHeaders() {
+    return {
+      'user-agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+      accept: 'text/html,application/xhtml+xml',
+      'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    };
   }
 }
 
