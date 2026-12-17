@@ -124,7 +124,7 @@ export async function summarize(
     prompt: question,
     tools,
     stopWhen: ai.stepCountIs(3),
-    timeout: options.timeoutMs ?? { totalMs: 90_000 },
+    timeout: options.timeoutMs ?? { totalMs: 300_000 },
     onStepFinish: (event) => {
       for (const call of event.content) {
         if (call.type === 'tool-call') toolCalls.push(call.toolName);
