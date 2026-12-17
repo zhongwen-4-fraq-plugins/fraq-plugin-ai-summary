@@ -2,29 +2,29 @@
 
 ## State
 
-v0.7.2 已发 npm + GitHub Release。Playwright 后端跨平台兼容完成。
+v0.7.3 已发 npm + GitHub Release，正文为空问题修复。应用运行中（pid 33196）。
 
 ## Next
 
-- 无；等下一个需求
+- 用户在 QQ 实测 zssm 总结正文是否恢复
 
 ## Progress
 
-- defaultChromePath 按平台探测：win32（Program Files + LOCALAPPDATA）、darwin（/Applications/Google Chrome.app）、linux（/usr/bin/google-chrome | chromium | chromium-browser）
-- 找不到 Chrome 时返回 undefined，Playwright 用自带 Chromium（需 npx playwright install chromium）
-- v0.7.2 发版链路验证通过（npm success + Release success）
-- pnpm test 25 项通过；check 干净；build 成功
-- 双市场合并搜索保持不变
+- 根因：xqapi 网关的 text-delta 分片字段为 text（非 delta），SDK result.text 聚合丢内容
+- 修复：summarizer 改为从 fullStream 手动聚合，兼容 delta/text 两种字段
+- 端到端验证：glm-5.3-flash + Playwright 后端，body 344 字、4 个标签、beat-web-search 工具调用
+- v0.7.3 发版链路通过（npm + Release 均 success）
+- 应用已部署（pid 33196），dist 哈希一致
+- pnpm test 25 项通过；check 干净
 
 ## Read now
 
-- `src/search.ts`（defaultChromePath 函数）
+- `src/summarizer.ts`（fullStream 聚合，138-149 行）
 
 ## Read if
 
-- Playwright 相关问题时：`knowledge/github/playwright-search-backend.md`
-- Bing 市场坑时：`knowledge/github/bing-market-pitfall.md`
+- 正文为空/流式丢内容时：`knowledge/ai/openai-compat-text-delta-field.md`
 
 ## Open questions
 
-- 模型偶尔不按 `TAGS:` 格式输出，当前回退为默认标签
+- xqapi 服务端工具（beat-web-search）的搜索结果我们收集不到，数据来源消息可能省略
