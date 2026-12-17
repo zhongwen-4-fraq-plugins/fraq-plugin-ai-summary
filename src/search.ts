@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import type { SourceLink } from './format';
 
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -42,6 +43,27 @@ function decodeEntities(text: string): string {
   });
 }
 
+/** 按平台探测本机 Chrome 可执行文件路径；找不到时返回 undefined 让 Playwright 自行解析 */
+function defaultChromePath(): string | undefined {
+  switch (process.platform) {
+    case 'win32':
+      return [
+        'C:/Program Files/Google/Chrome/Application/chrome.exe',
+        'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+        process.env.LOCALAPPDATA ? `${process.env.LOCALAPPDATA}/Google/Chrome/Application/chrome.exe` : undefined,
+      ].find((path) => (path ? existsSync(path) : false));
+    case 'darwin':
+      return existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+        ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+        : undefined;
+    case 'linux':
+      return ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((path) =>
+        existsSync(path),
+      );
+    default:
+      return undefined;
+  }
+}
 /**
  * Playwright 无头浏览器搜索：驱动本机 Chrome 渲染 Bing 结果页。
  * 每次搜索用随机新用户目录（Bing 会对同一 profile 的重复查询返回个性化/无关结果），
@@ -51,7 +73,7 @@ export class PlaywrightProvider implements SearchProvider {
   readonly name = 'playwright';
 
   constructor(
-    private readonly executablePath = 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    private readonly executablePath = defaultChromePath(),
     private readonly baseUrl = 'https://www.bing.com/search',
   ) {}
 
@@ -71,8 +93,8 @@ export class PlaywrightProvider implements SearchProvider {
       signal.addEventListener('abort', () => void context.close(), { once: true });
     }
     try {
-      const zhResults = await this.bing(context, query, 'zh-CN', limit, signal);
-      const enResults = await this.bing(context, query, 'en-US', limit, signal);
+      const zhResults = await this.bing(context, query, 'zh-CN', limit);
+      const enResults = await this.bing(context, query, 'en-US', limit);
       const seen = new Set<string>();
       const results: SearchResult[] = [];
       for (const item of [...zhResults, ...enResults]) {
@@ -93,7 +115,6 @@ export class PlaywrightProvider implements SearchProvider {
     query: string,
     market: string,
     limit: number,
-    signal?: AbortSignal,
   ): Promise<SearchResult[]> {
     const page = context.pages()[0] ?? (await context.newPage());
     const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=${market}&setlang=${market}${market === 'en-US' ? '&ensearch=1' : ''}&form=QBLH&count=${Math.min(limit * 2, 30)}`;
@@ -140,18 +161,6 @@ function unwrapBingRedirect(url: string): string {
   } catch {
     return url;
   }
-}
-
-/** 粗判结果与查询词是否脱节：查询词切 ≥2 字的词元都不在结果标题里时视为不相关 */
-function looksIrrelevant(query: string, results: SearchResult[]): boolean {
-  if (results.length === 0) return true;
-  const tokens = query
-    .toLowerCase()
-    .split(/[\s,，、。？！?!.：:；;()（）[\]{}"']+/)
-    .filter((token) => token.length >= 2);
-  if (tokens.length === 0) return false;
-  const haystack = results.map((r) => r.title.toLowerCase()).join('\n');
-  return !tokens.some((token) => haystack.includes(token));
 }
 
 export class DuckDuckGoProvider implements SearchProvider {

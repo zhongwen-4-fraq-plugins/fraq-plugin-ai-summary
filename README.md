@@ -100,7 +100,7 @@ workspacePlugins:
 | `duckduckgo` | 无 | DuckDuckGo HTML 版；可用性因网络环境而异 |
 | `tavily` | `tavilyApiKey` | Tavily 搜索 API，结果质量稳定 |
 
-Playwright 后端需要本机已安装 Chrome（默认路径 `C:/Program Files/Google/Chrome/Application/chrome.exe`），且部署机器允许启动浏览器进程。适合部署在桌面或带 GUI 的环境。
+Playwright 后端会按平台自动探测本机 Chrome：Windows 查 Program Files 与 LOCALAPPDATA，macOS 查 `/Applications/Google Chrome.app`，Linux 查 `/usr/bin/google-chrome`、`/usr/bin/chromium`、`/usr/bin/chromium-browser`。找不到 Chrome 时 Playwright 会用自带的 Chromium（需要先 `npx playwright install chromium`）。部署机器需允许启动浏览器进程，适合桌面或带 GUI 的环境。
 
 ## 发布
 
