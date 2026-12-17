@@ -135,7 +135,15 @@ export async function summarize(
     },
   });
 
-  const text = await result.text;
+  // xqapi 等 openai-compatible 网关的 text-delta 分片字段为 text 而非 delta，
+  // SDK 的 result.text 聚合会丢内容；改为从 fullStream 手动聚合，两种字段都兼容
+  let text = '';
+  for await (const part of result.fullStream) {
+    if (part.type === 'text-delta') {
+      const chunk = (part as { delta?: string; text?: string }).delta ?? (part as { text?: string }).text ?? '';
+      text += chunk;
+    }
+  }
   const response = await result.response;
   const steps = await result.steps;
   const totalMs = performance.now() - startedAt;
