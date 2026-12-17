@@ -2,29 +2,29 @@
 
 ## State
 
-v0.7.3 已发 npm + GitHub Release，正文为空问题修复。应用运行中（pid 33196）。
+v0.7.4 已发 npm + GitHub Release，超时问题修复。应用运行中（pid 32004）。
 
 ## Next
 
-- 用户在 QQ 实测 zssm 总结正文是否恢复
+- 用户在 QQ 实测 zssm 总结正文
 
 ## Progress
 
-- 根因：xqapi 网关的 text-delta 分片字段为 text（非 delta），SDK result.text 聚合丢内容
-- 修复：summarizer 改为从 fullStream 手动聚合，兼容 delta/text 两种字段
-- 端到端验证：glm-5.3-flash + Playwright 后端，body 344 字、4 个标签、beat-web-search 工具调用
-- v0.7.3 发版链路通过（npm + Release 均 success）
-- 应用已部署（pid 33196），dist 哈希一致
-- pnpm test 25 项通过；check 干净
+- 根因：totalMs 90s 覆盖工具执行阶段，Playwright 双市场搜索 20-100s 被中断
+- 修复：默认 timeout 提到 300s（timeoutMs 可配置覆盖）
+- 端到端验证：93 秒完成，body 435 字、3 个标签、10 条来源、web_search x4
+- v0.7.4 发版链路通过（npm + Release 均 success）
+- 应用已部署（pid 32004），dist 哈希一致
+- pnpm check 干净；pnpm test 25 项通过
 
 ## Read now
 
-- `src/summarizer.ts`（fullStream 聚合，138-149 行）
+- `src/summarizer.ts`（timeout 默认值 127 行）
 
 ## Read if
 
-- 正文为空/流式丢内容时：`knowledge/ai/openai-compat-text-delta-field.md`
+- 正文为空时：`knowledge/ai/summarize-timeout-vs-playwright.md` 与 `knowledge/ai/openai-compat-text-delta-field.md`
 
 ## Open questions
 
-- xqapi 服务端工具（beat-web-search）的搜索结果我们收集不到，数据来源消息可能省略
+- xqapi 服务端工具（beat-web-search）的结果收集不到，来源消息可能省略
