@@ -56,7 +56,6 @@ export class PlaywrightProvider implements SearchProvider {
 
   async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
     const { chromium } = await import('playwright-core');
-    // 双市场搜索合并：zh-CN 覆盖中文词，en-US 覆盖英文词；Bing 对歧义词有 A/B 波动，双份合并更稳
     const userDataDir = join(tmpdir(), `fraq-bing-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const context = await chromium.launchPersistentContext(userDataDir, {
       headless: true,
@@ -70,22 +69,42 @@ export class PlaywrightProvider implements SearchProvider {
       signal.addEventListener('abort', () => void context.close(), { once: true });
     }
     try {
-      const zhResults = await this.bing(context, query, 'zh-CN', limit);
-      const enResults = await this.bing(context, query, 'en-US', limit);
-      const seen = new Set<string>();
-      const results: SearchResult[] = [];
-      for (const item of [...zhResults, ...enResults]) {
-        if (seen.has(item.url)) continue;
-        seen.add(item.url);
-        results.push(item);
-        if (results.length >= limit) break;
-      }
-      return results;
+      // 模拟真实用户路径：访问 Bing 首页 → 搜索框输入 → 回车提交。
+      // 直接 GET 搜索 URL 会被 Bing 市场参数干扰返回无关结果；首页提交则始终返回正确结果。
+      const page = context.pages()[0] ?? (await context.newPage());
+      await page.goto('https://cn.bing.com', { waitUntil: 'domcontentloaded', timeout: 15_000 });
+      await page.waitForTimeout(2_000);
+      await page.fill('#sb_form_q', query);
+      await page.press('#sb_form_q', 'Enter');
+      await page.waitForLoadState('domcontentloaded').catch(() => undefined);
+      await page.waitForTimeout(4_000);
+      await page.waitForSelector('#b_results li.b_algo h2 a', { timeout: 15_000 }).catch(() => undefined);
+      const extract = ((max: number) => {
+        const out: Array<{ title: string; url: string; snippet: string }> = [];
+        for (const li of document.querySelectorAll('#b_results > li.b_algo')) {
+          const a = li.querySelector('h2 a') as HTMLAnchorElement | null;
+          if (!a) continue;
+          if (!/^https?:\/\//.test(a.href)) continue;
+          const snippetEl = li.querySelector('.b_caption p');
+          out.push({
+            title: (a.textContent || '').trim(),
+            url: a.href,
+            snippet: snippetEl ? (snippetEl.textContent || '').trim() : '',
+          });
+          if (out.length >= max) break;
+        }
+        return out;
+      }) as unknown as (arg: number) => unknown;
+      const raw = (await page.evaluate(extract, limit)) as Array<{
+        title: string;
+        url: string;
+        snippet: string;
+      }>;
+      return raw.map((item) => ({ ...item, url: unwrapBingRedirect(item.url) }));
     } finally {
       await context.close();
     }
   }
-
   /** 用指定市场抓一页结果；解析 Bing 的 /ck/a 跳转链接为真实 URL */
   private async bing(
     context: import('playwright-core').BrowserContext,
