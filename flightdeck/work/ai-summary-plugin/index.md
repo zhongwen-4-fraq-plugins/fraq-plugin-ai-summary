@@ -2,29 +2,27 @@
 
 ## State
 
-v0.8.0 已发 npm + GitHub Release，搜索后端精简为仅 Playwright。应用运行中（pid 40112）。
+v0.8.1 已发 npm + GitHub Release。Release 说明组合前缀明细归类修复完成。应用运行中（pid 32004，0.7.4 版）。
 
 ## Next
 
-- 用户在 QQ 实测 zssm 搜索与总结
+- 部署 v0.8.1 到 my-fraq-app（重启即可，dist 已构建）
+- 用户在 QQ 实测 zssm
 
 ## Progress
 
-- 移除 BingProvider（fetch 版）、DuckDuckGoProvider、TavilyProvider；仅保留 PlaywrightProvider
-- 移除配置项 searchProvider、tavilyApiKey；search 选项保留（可注入自定义后端）
-- createProvider 简化为 options.search ?? new PlaywrightProvider()
-- search.ts 从 387 行精简到 270 行；README 配置项与搜索后端节同步更新
-- v0.8.0 发版链路通过（npm + Release 均 success）
-- 应用已部署（pid 40112），dist 哈希一致，websocket 已连接
-- pnpm check 干净；pnpm test 25 项通过；build 成功
+- release-notes.cjs 重写：git log 改用 %x00 前置分隔符（%b 无尾换行导致的 meta 粘连已解决）
+- 组合前缀 [a/b] 从 commit body 的 [a]/[b] 明细行分别归类到对应 emoji 分区并去重
+- v0.8.1 Release 说明实测：✨ New Feature / 🐛 Bug Fixes / 🔧 Chores 三分区，明细来自 commit body
+- pnpm check 干净；build 成功
 
 ## Read now
 
-- `src/search.ts`（仅 PlaywrightProvider + unwrapBingRedirect + toSourceLinks + filterReachable + createSearchTool）
+- `.github/scripts/release-notes.cjs`（%x00 前置 + body 明细归类 + 去重）
 
 ## Read if
 
-- 搜索质量问题时：`knowledge/github/bing-market-pitfall.md` 与 `knowledge/github/playwright-search-backend.md`
+- 说明生成异常时：本地跑 `node .github/scripts/release-notes.cjs <tag>` 验证
 
 ## Open questions
 
