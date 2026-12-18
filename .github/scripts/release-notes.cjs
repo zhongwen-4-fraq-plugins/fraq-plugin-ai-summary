@@ -8,12 +8,11 @@ if (!from) {
   process.exit(1);
 }
 
-const log = execFileSync('git', ['log', '--pretty=%H|%s', `${from}..HEAD`], {
+const log = execFileSync('git', ['log', '--pretty=%x00%H|%s%n%b', `${from}..HEAD`], {
   encoding: 'utf8',
   maxBuffer: 4 * 1024 * 1024,
 });
 
-// 表格（Emoji,含义）与分区顺序
 const ORDER = ['🎉', '✨', '🐛', '⚡', '💥', '📝', '🔧', '👏', '⚠️', '🔒'];
 const TITLES = [
   'Release Highlights',
@@ -27,16 +26,16 @@ const TITLES = [
   'Notes/Deprecations',
   'Security Fixes',
 ];
-// 前缀 -> emoji；表格里没有的前缀一律 🔧
 const EMOJI = { feat: '✨', fix: '🐛', perf: '⚡', docs: '📝' };
 
 const groups = {};
-for (const line of log.split('\n').filter(Boolean)) {
-  const sep = line.indexOf('|');
-  const subject = line.slice(sep + 1);
-  // flightdeck 记录与 merge commit 不进 Release
+for (const commit of log.split('\u0000').filter((c) => c.trim())) {
+  const commitLines = commit.split('\n').filter((l) => l.trim());
+  if (commitLines.length === 0) continue;
+  const meta = commitLines[0];
+  const sep = meta.indexOf('|');
+  const subject = meta.slice(sep + 1);
   if (subject.includes('flightdeck') || subject.startsWith('Merge ')) continue;
-  // 归类按 [前缀]；标题剥掉中括号及其中内容
   let prefix = subject;
   let text = subject;
   if (subject.startsWith('[')) {
@@ -44,9 +43,16 @@ for (const line of log.split('\n').filter(Boolean)) {
     prefix = subject.slice(1, close);
     text = subject.slice(close + 1).trimStart();
   }
-  const emoji = EMOJI[prefix.split('/')[0].toLowerCase()] ?? '🔧';
-  if (!groups[emoji]) groups[emoji] = [];
-  groups[emoji].push(`- ${text}`);
+  // commit body 里的 [prefix] 明细行（按提交约定，多类型提交需写 body）
+  const bodyLines = commitLines.slice(1).filter((l) => l.startsWith('['));
+  const parts = prefix.split('/').map((part) => part.trim().toLowerCase());
+  for (const part of parts) {
+    const emoji = EMOJI[part] || '🔧';
+    if (!groups[emoji]) groups[emoji] = [];
+    const detail = bodyLines.find((l) => l.toLowerCase().startsWith(`[${part}] `));
+    const entry = `- ${detail ? detail.slice(part.length + 3).trim() : text}`;
+    if (!groups[emoji].includes(entry)) groups[emoji].push(entry);
+  }
 }
 
 let body = '';
