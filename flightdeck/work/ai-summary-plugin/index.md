@@ -2,27 +2,26 @@
 
 ## State
 
-v0.8.1 已发 npm + GitHub Release。Release 说明组合前缀明细归类修复完成。应用运行中（pid 32004，0.7.4 版）。
+v0.8.2 已发 npm + GitHub Release，应用运行中（pid 28500）。
 
 ## Next
 
-- 部署 v0.8.1 到 my-fraq-app（重启即可，dist 已构建）
 - 用户在 QQ 实测 zssm
 
 ## Progress
 
-- release-notes.cjs 重写：git log 改用 %x00 前置分隔符（%b 无尾换行导致的 meta 粘连已解决）
-- 组合前缀 [a/b] 从 commit body 的 [a]/[b] 明细行分别归类到对应 emoji 分区并去重
-- v0.8.1 Release 说明实测：✨ New Feature / 🐛 Bug Fixes / 🔧 Chores 三分区，明细来自 commit body
-- pnpm check 干净；build 成功
+- 输出速度保留小数点后两位（toFixed(2)，之前是原始浮点数如 4273.977806977775）
+- v0.8.2 发版链路通过（npm + Release 均 success）
+- 应用已部署（pid 28500），dist 哈希一致
+- pnpm check 干净；pnpm test 25 项通过
 
 ## Read now
 
-- `.github/scripts/release-notes.cjs`（%x00 前置 + body 明细归类 + 去重）
+- `src/format.ts`（输出速度 toFixed(2)）
 
 ## Read if
 
-- 说明生成异常时：本地跑 `node .github/scripts/release-notes.cjs <tag>` 验证
+- 格式问题时：`test/format.test.ts`
 
 ## Open questions
 
