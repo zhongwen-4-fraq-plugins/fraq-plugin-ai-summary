@@ -46,7 +46,7 @@ export function formatChain(stats: RunStats): string {
   const timing = [
     `TTFT：${ms(stats.ttftMs)}`,
     `总耗时：${ms(stats.totalMs)}`,
-    `输出速度：${n(stats.outputTokensPerSecond)} token/s`,
+    `输出速度：${stats.outputTokensPerSecond !== undefined && !Number.isNaN(stats.outputTokensPerSecond) ? stats.outputTokensPerSecond.toFixed(2) : '-'} token/s`,
   ];
   return [
     `🤖 ${stats.model}`,

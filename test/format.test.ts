@@ -29,7 +29,7 @@ test('formatChain 按格式输出模型、工具、Tokens、耗时和追踪 id',
   assert.equal(lines[0], '🤖 glm-5.4');
   assert.equal(lines[2], '🛠️ web_search x2');
   assert.equal(lines[4], '⚙️ Tokens: 输入：1200 token | 输出：300 token | 总量：1500 token | 缓存命中：800 token');
-  assert.equal(lines[6], '⏳ TTFT：450ms | 总耗时：3.20s | 输出速度：93.8 token/s');
+  assert.equal(lines[6], '⏳ TTFT：450ms | 总耗时：3.20s | 输出速度：93.80 token/s');
   assert.equal(lines[8], '‼️ 追踪id：abc123');
 });
 
