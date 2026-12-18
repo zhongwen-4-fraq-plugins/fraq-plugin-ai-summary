@@ -4,7 +4,7 @@ import { AiService } from '@fraqjs/plugin-ai';
 
 import { formatChain, formatSources, formatSummary } from './format';
 import { normalizeTopic, segmentsToText } from './input';
-import { BingProvider, DuckDuckGoProvider, type SearchProvider, TavilyProvider } from './search';
+import { PlaywrightProvider, type SearchProvider } from './search';
 import { summarize } from './summarizer';
 
 export interface AiSummaryOptions {
@@ -14,12 +14,8 @@ export interface AiSummaryOptions {
   aliases?: string[];
   /** 指定模型，可以是别名或 提供商/模型名；默认使用 AI 插件的默认模型 */
   model?: string;
-  /** 搜索后端：bing（默认，无需 key）、duckduckgo 或 tavily */
-  searchProvider?: 'bing' | 'duckduckgo' | 'tavily';
   /** 自定义搜索后端实例，优先级高于 searchProvider */
   search?: SearchProvider;
-  /** Tavily API Key，使用 tavily 时必填 */
-  tavilyApiKey?: string;
   /** 每次搜索返回的条数，默认 5 */
   searchLimit?: number;
   /** 单次生成的最长耗时（毫秒），默认 90000 */
@@ -133,13 +129,7 @@ function buildForward(session: Session, messages: string[]) {
 }
 
 function createProvider(options: AiSummaryOptions): SearchProvider {
-  if (options.search) return options.search;
-  if (options.searchProvider === 'duckduckgo') return new DuckDuckGoProvider();
-  if (options.searchProvider === 'tavily') {
-    if (!options.tavilyApiKey) throw new Error('使用 tavily 搜索时需要配置 tavilyApiKey');
-    return new TavilyProvider(options.tavilyApiKey);
-  }
-  return new BingProvider();
+  return options.search ?? new PlaywrightProvider();
 }
 
 /** 读取被引用消息的内容；reply 段没有内容时用 get_message 补取 */

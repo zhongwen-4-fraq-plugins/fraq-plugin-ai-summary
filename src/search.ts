@@ -20,29 +20,6 @@ export interface SearchProvider {
   search(query: string, options: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]>;
 }
 
-/** 解码常见 HTML 实体 */
-function decodeEntities(text: string): string {
-  const named: Record<string, string> = {
-    nbsp: ' ',
-    ensp: ' ',
-    emsp: ' ',
-    amp: '&',
-    lt: '<',
-    gt: '>',
-    quot: '"',
-    '#39': "'",
-    hellip: '…',
-    mdash: '—',
-  };
-  return text.replace(/<[^>]+>/g, '').replace(/&(#x[0-9a-f]+|#\d+|[a-z#]+);/gi, (whole, entity: string) => {
-    if (entity.startsWith('#x') || entity.startsWith('#X')) {
-      return String.fromCodePoint(Number.parseInt(entity.slice(2), 16));
-    }
-    if (entity.startsWith('#')) return String.fromCodePoint(Number(entity.slice(1)));
-    return named[entity.toLowerCase()] ?? whole;
-  });
-}
-
 /** 按平台探测本机 Chrome 可执行文件路径；找不到时返回 undefined 让 Playwright 自行解析 */
 function defaultChromePath(): string | undefined {
   switch (process.platform) {
@@ -163,101 +140,6 @@ function unwrapBingRedirect(url: string): string {
   }
 }
 
-export class DuckDuckGoProvider implements SearchProvider {
-  readonly name = 'duckduckgo';
-
-  constructor(private readonly baseUrl = 'https://html.duckduckgo.com/html/') {}
-
-  async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
-    const response = await fetch(this.baseUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'fraq-plugin-ai-summary' },
-      body: new URLSearchParams({ q: query, kl: 'cn-zh' }),
-      signal,
-    });
-    if (!response.ok) throw new Error(`DuckDuckGo 搜索失败：HTTP ${response.status}`);
-    const html = await response.text();
-    const results: SearchResult[] = [];
-    const blocks = html.split('class="result results_links').slice(1);
-    for (const block of blocks) {
-      const link = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(block);
-      if (!link) continue;
-      const rawUrl = link[1];
-      let url = decodeEntities(rawUrl);
-      const redirect = /[?&]uddg=([^&]+)/.exec(url);
-      if (redirect) url = decodeURIComponent(redirect[1]);
-      if (!/^https?:\/\//.test(url)) continue;
-      const snippetMatch = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/.exec(block);
-      results.push({
-        title: decodeEntities(link[2]).trim(),
-        url,
-        snippet: snippetMatch ? decodeEntities(snippetMatch[1]).trim() : '',
-      });
-      if (results.length >= limit) break;
-    }
-    return results;
-  }
-}
-
-/** Bing 网页搜索，无需 API Key */
-export class BingProvider implements SearchProvider {
-  readonly name = 'bing';
-
-  constructor(private readonly baseUrl = 'https://www.bing.com/search') {}
-
-  async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
-    // ensearch=1 强制国际版结果，避免短技术词被本地化成无关内容
-    const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=en-US&setlang=en-US&ensearch=1&count=${Math.min(limit * 2, 30)}`;
-    const response = await fetch(url, {
-      headers: {
-        'user-agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
-        accept: 'text/html,application/xhtml+xml',
-        'accept-language': 'en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7',
-      },
-      signal,
-    });
-    if (!response.ok) throw new Error(`Bing 搜索失败：HTTP ${response.status}`);
-    const html = await response.text();
-    const results = parseBing(html).slice(0, limit);
-    if (results.length > 0) return results;
-    // 国际版无结果时退回中文市场再试一次
-    const fallback = await fetch(
-      `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=zh-CN&setlang=zh-CN&count=${Math.min(limit * 2, 30)}`,
-      { headers: this.fallbackHeaders(), signal },
-    );
-    if (!fallback.ok) throw new Error(`Bing 搜索失败：HTTP ${fallback.status}`);
-    return parseBing(await fallback.text()).slice(0, limit);
-  }
-
-  private fallbackHeaders() {
-    return {
-      'user-agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
-      accept: 'text/html,application/xhtml+xml',
-      'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
-    };
-  }
-}
-
-/** 解析 Bing 结果页：每个 <li class="b_algo"> 是一条结果 */
-function parseBing(html: string): SearchResult[] {
-  const results: SearchResult[] = [];
-  const blocks = html.match(/<li class="b_algo"[\s\S]*?(?=<li class="b_algo"|<li class="b_pag|<\/ol>)/g) ?? [];
-  for (const block of blocks) {
-    const link = /<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(block);
-    if (!link) continue;
-    const url = decodeEntities(link[1]);
-    if (!/^https?:\/\//.test(url)) continue;
-    const snippetMatch = /<div class="b_caption"[^>]*>\s*<p[^>]*>([\s\S]*?)<\/p>/.exec(block);
-    const snippet = snippetMatch
-      ? decodeEntities(snippetMatch[1].replace(/<a[^>]*class="b_algoReadMore"[\s\S]*?<\/a>/g, '')).trim()
-      : '';
-    results.push({ title: decodeEntities(link[2]).trim(), url, snippet });
-  }
-  return results;
-}
-/** Tavily 搜索 API，需要 API Key */
 export class TavilyProvider implements SearchProvider {
   readonly name = 'tavily';
 
