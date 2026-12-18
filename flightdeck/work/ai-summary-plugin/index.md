@@ -2,27 +2,26 @@
 
 ## State
 
-v0.8.5 已发 npm + GitHub Release，应用运行中（pid 34936）。纯文本输出修复完成。
+v0.8.5 运行中。pre-push 钩子已添加并实测（通过/拦截两场景）。工作区 clean。
 
 ## Next
 
-- 用户在 QQ 实测 zssm，确认正文无 Markdown
+- 无；等下一个需求
 
 ## Progress
 
-- 提示词新增纯文本要求：禁用 # 标题、** 加粗、- 列表、代码块、表格；分点用纯文本编号
-- 端到端验证：正文无 Markdown（正则检测通过），普瑞巴林内容完整，标签 4 个
-- v0.8.5 发版链路通过（npm + Release 均 success）
-- 应用已部署（pid 34936），dist 哈希一致
-- pnpm check 干净；pnpm test 25 项通过
+- pre-push 钩子：core.hooksPath=.githooks，推送前自动 tsc --noEmit，src 有报错取消推送
+- 已实测：干净代码通过、故意注入类型错误被拦截
+- README 开发节补 hooks 启用说明（git config core.hooksPath .githooks）
+- 提交 9af61f8 推送时钩子已实际生效
 
 ## Read now
 
-- `src/summarizer.ts`（SYSTEM_PROMPT 第 4 条附注）
+- `.githooks/pre-push`
 
 ## Read if
 
-- 无
+- hook 不生效时：检查 `git config core.hooksPath` 是否为 .githooks
 
 ## Open questions
 
