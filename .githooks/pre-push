@@ -1,0 +1,13 @@
+#!/bin/sh
+# pre-push: 推送前检查 src 下所有文件是否有类型/引用等影响插件运行的报错
+
+echo "[pre-push] 运行类型检查（tsc --noEmit）..."
+node node_modules/typescript/bin/tsc --noEmit
+status=$?
+if [ $status -ne 0 ]; then
+  echo "[pre-push] 类型检查未通过，推送已取消。请先修复 src 下的报错。"
+  exit 1
+fi
+
+echo "[pre-push] 检查通过"
+exit 0

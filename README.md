@@ -130,3 +130,12 @@ pnpm test      # 单元测试 + mock 集成测试
 pnpm check     # biome + tsc
 pnpm build     # 生成 dist/
 ```
+
+### Git hooks
+
+启用推送前检查（推送远程前自动运行 `tsc --noEmit`，src 下有类型/引用等报错会取消推送）：
+
+```bash
+git config core.hooksPath .githooks
+```
+
