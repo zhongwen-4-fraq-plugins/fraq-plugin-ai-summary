@@ -2,28 +2,28 @@
 
 ## State
 
-v0.8.6 已发 npm + GitHub Release，应用运行中（pid 42508）。AI 思考过程日志已上线。
+v0.8.7 已发 npm + GitHub Release，应用运行中（pid 39160）。playwright-core external 修复完成。
 
 ## Next
 
-- 用户复现联网查询工具报错，从应用日志查看 AI 思考过程定位问题
+- 用户在 QQ 实测 zssm，确认 [工具错误] __dirname 消失、搜索正常
 
 ## Progress
 
-- summarize 新增 onLog 回调，fullStream 遍历中输出：reasoning-delta（AI 思考内容）、tool-call（调用与输入）、tool-result（结果前 500 字）、tool-error、流错误、步骤完成
-- index.ts 接入 ctx.logger.info 输出到应用日志
-- 端到端验证：日志完整输出 AI 思考过程（改写搜索词为普瑞巴林的推理）、工具调用与结果
-- 顺手清理 search.ts 死代码（未使用的 bing() 方法与 baseUrl private 修饰）
-- v0.8.6 发版链路通过；pre-push 钩子已生效（两次推送均检查通过）
+- 根因：tsdown 把 playwright-core 打进 bundle，内部 ESM __dirname 运行时报错 → web_search 工具 tool-error
+- 修复：tsdown external: ['playwright-core']；playwright-core 移到 dependencies（运行时依赖）
+- 应用端强制重装插件副本（npm install 缓存 file: 依赖），playwright-core 装进插件副本 node_modules
+- v0.8.7 发版链路通过（npm + Release 均 success）
+- 应用运行中（pid 39160），dist 哈希一致，websocket 已连接
 - pnpm check 干净；pnpm test 25 项通过
 
 ## Read now
 
-- `src/summarizer.ts`（fullStream 日志分支）、`src/index.ts`（onLog 接入）
+- `tsdown.config.ts`（external 配置）、`src/search.ts`（动态 import playwright-core）
 
 ## Read if
 
-- 搜索结果问题时：`knowledge/github/bing-homepage-search.md`
+- __dirname/ESM 报错时：`knowledge/ai/playwright-external-bundle.md`
 
 ## Open questions
 
