@@ -55,7 +55,13 @@ export const AiSummaryPlugin = definePlugin({
         }
         const model = ctx.ai.model(options.model);
         const result = await summarize(
-          { model, provider, searchLimit: options.searchLimit, timeoutMs: options.timeoutMs },
+          {
+            model,
+            provider,
+            searchLimit: options.searchLimit,
+            timeoutMs: options.timeoutMs,
+            onLog: (msg) => logger.info(msg),
+          },
           { content, topic, thought },
         );
         const messages = [formatSummary(result.tags, result.body), formatChain(result.stats)];

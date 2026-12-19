@@ -51,7 +51,7 @@ export class PlaywrightProvider implements SearchProvider {
 
   constructor(
     private readonly executablePath = defaultChromePath(),
-    private readonly baseUrl = 'https://www.bing.com/search',
+    readonly baseUrl = 'https://www.bing.com/search',
   ) {}
 
   async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {
@@ -105,46 +105,7 @@ export class PlaywrightProvider implements SearchProvider {
       await context.close();
     }
   }
-  /** 用指定市场抓一页结果；解析 Bing 的 /ck/a 跳转链接为真实 URL */
-  private async bing(
-    context: import('playwright-core').BrowserContext,
-    query: string,
-    market: string,
-    limit: number,
-  ): Promise<SearchResult[]> {
-    const page = context.pages()[0] ?? (await context.newPage());
-    const url = `${this.baseUrl}?q=${encodeURIComponent(query)}&mkt=${market}&setlang=${market}${market === 'en-US' ? '&ensearch=1' : ''}&form=QBLH&count=${Math.min(limit * 2, 30)}`;
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15_000 });
-    for (let w = 0; w < 8; w++) {
-      if (!page.url().includes('rdr=1')) break;
-      await page.waitForTimeout(1_000);
-    }
-    await page.waitForSelector('#b_results li.b_algo h2 a', { timeout: 12_000 }).catch(() => undefined);
-    const extract = ((max: number) => {
-      const out: Array<{ title: string; url: string; snippet: string }> = [];
-      for (const li of document.querySelectorAll('#b_results > li.b_algo')) {
-        const a = li.querySelector('h2 a') as HTMLAnchorElement | null;
-        if (!a) continue;
-        if (!/^https?:\/\//.test(a.href)) continue;
-        const snippetEl = li.querySelector('.b_caption p');
-        out.push({
-          title: (a.textContent || '').trim(),
-          url: a.href,
-          snippet: snippetEl ? (snippetEl.textContent || '').trim() : '',
-        });
-        if (out.length >= max) break;
-      }
-      return out;
-    }) as unknown as (arg: number) => unknown;
-    const raw = (await page.evaluate(extract, limit)) as Array<{
-      title: string;
-      url: string;
-      snippet: string;
-    }>;
-    return raw.map((item) => ({ ...item, url: unwrapBingRedirect(item.url) }));
-  }
 }
-
 /** Bing 的 /ck/a 跳转链接里 u=a1<base64url> 是真实地址；其他链接原样返回 */
 function unwrapBingRedirect(url: string): string {
   if (!url.includes('bing.com/ck/a')) return url;
@@ -164,7 +125,7 @@ export class TavilyProvider implements SearchProvider {
 
   constructor(
     private readonly apiKey: string,
-    private readonly baseUrl = 'https://api.tavily.com/search',
+    readonly baseUrl = 'https://www.bing.com/search',
   ) {}
 
   async search(query: string, { limit, signal }: { limit: number; signal?: AbortSignal }): Promise<SearchResult[]> {

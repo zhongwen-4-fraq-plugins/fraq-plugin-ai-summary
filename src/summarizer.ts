@@ -25,6 +25,8 @@ export interface SummarizerOptions {
   searchLimit?: number;
   /** 单次生成的最长耗时（毫秒） */
   timeoutMs?: number;
+  /** 日志回调：输出 AI 思考过程与工具调用详情 */
+  onLog?: (message: string) => void;
 }
 
 const SYSTEM_PROMPT = [
@@ -95,6 +97,7 @@ export async function summarize(
   options: SummarizerOptions,
   input: { content: string; topic?: string; thought?: string },
 ): Promise<SummaryResult> {
+  const log = (msg: string) => options.onLog?.(msg);
   const searchLimit = options.searchLimit ?? 5;
   // 最多允许两次搜索，避免模型反复检索耗尽步数而没有输出
   let searchesLeft = 2;
@@ -144,6 +147,30 @@ export async function summarize(
     if (part.type === 'text-delta') {
       const chunk = (part as { delta?: string; text?: string }).delta ?? (part as { text?: string }).text ?? '';
       text += chunk;
+      continue;
+    }
+    if (part.type === 'reasoning-start') {
+      log('[AI 思考] 开始');
+    } else if (part.type === `reasoning-delta`) {
+      const t = (part as { text?: string; delta?: string }).text ?? (part as { delta?: string }).delta ?? '';
+      log(`[AI 思考] ${t}`);
+    } else if (part.type === 'reasoning-end') {
+      log('[AI 思考] 结束');
+    } else if (part.type === 'tool-call') {
+      const tc = part as { toolName?: string; input?: unknown };
+      log(`[AI 调用工具] ${tc.toolName} 输入: ${tc.input ? JSON.stringify(tc.input) : ''}`);
+    } else if (part.type === 'tool-result') {
+      const tr = part as { output?: unknown };
+      log(`[工具结果] ${JSON.stringify(tr.output)?.slice(0, 500)}`);
+    } else if (part.type === 'tool-error') {
+      const te = part as { error?: unknown };
+      log(`[工具错误] ${String(te.error)}`);
+    } else if (part.type === 'error') {
+      const e = part as { error?: unknown };
+      log(`[流错误] ${String(e.error)}`);
+    } else if (part.type === 'finish-step') {
+      const fs2 = part as { finishReason?: string };
+      log(`[步骤完成] finishReason=${fs2.finishReason}`);
     }
   }
   const response = await result.response;
