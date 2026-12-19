@@ -123,6 +123,7 @@ export async function summarize(
   }
   question += `\n\n材料：\n${input.content}`;
 
+  let reasoningBuffer = '';
   const result = ai.streamText({
     model: options.model,
     system: SYSTEM_PROMPT,
@@ -153,8 +154,15 @@ export async function summarize(
       log('[AI 思考] 开始');
     } else if (part.type === `reasoning-delta`) {
       const t = (part as { text?: string; delta?: string }).text ?? (part as { delta?: string }).delta ?? '';
-      log(`[AI 思考] ${t}`);
+      reasoningBuffer += t;
+      const idx = reasoningBuffer.lastIndexOf('.');
+      if (idx >= 0) {
+        log(`[AI 思考] ${reasoningBuffer.slice(0, idx + 1).trim()}`);
+        reasoningBuffer = reasoningBuffer.slice(idx + 1);
+      }
     } else if (part.type === 'reasoning-end') {
+      if (reasoningBuffer.trim()) log(`[AI 思考] ${reasoningBuffer.trim()}`);
+      reasoningBuffer = '';
       log('[AI 思考] 结束');
     } else if (part.type === 'tool-call') {
       const tc = part as { toolName?: string; input?: unknown };
