@@ -1,6 +1,36 @@
 #!/bin/sh
-# 只在写入前检查新增标签，不拦截删除、已有标签更新或其他引用。
+# 在引用写入前检查本地新建的标签，远端同步不限制名称。
 [ "$1" = prepared ] || exit 0
+
+# 直接 git fetch 时 Git 不一定设置 GIT_REFLOG_ACTION 或启用 Trace2。
+# 仅在需要区分来源时读取上级 Git 命令；不依赖可能残留的 FETCH_HEAD。
+parent_git_command() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*)
+      # Git for Windows 的 sh 可能经过多层启动器，$PPID 不一定是原生 Git PID。
+      powershell.exe -NoProfile -NonInteractive -Command '
+        $id = $PID
+        for ($i = 0; $i -lt 6; $i++) {
+          $p = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -Property Name,ParentProcessId,CommandLine
+          if ($p.Name -eq "git.exe") { $p.CommandLine; break }
+          if ($p.Name -notin "powershell.exe", "sh.exe", "bash.exe") { break }
+          $id = $p.ParentProcessId
+        }' </dev/null 2>/dev/null | tr -d '\r'
+      ;;
+    Linux*)
+      # 保留 -C 等选项的参数边界，即使目录中带空格。
+      tr '\000' '\n' <"/proc/$PPID/cmdline" | sed 's/ /_/g' | tr '\n' ' '
+      ;;
+    *) ps -ww -p "$PPID" -o args= 2>/dev/null ;;
+  esac
+}
+
+is_remote_sync() {
+  case "${GIT_TRACE2_PARENT_NAME##*/}" in fetch|pull|clone) return 0 ;; esac
+  case "${GIT_REFLOG_ACTION%% *}" in fetch|pull|clone) return 0 ;; esac
+  # 匹配子命令而非参数，避免把 git tag fetch 或 git tag -m pull 当成同步。
+  parent_git_command | LC_ALL=C grep -Eq '^("[^"]*"|[^ ]+)( +(-C|-c|--git-dir|--work-tree|--namespace) +("[^"]*"|[^ ]+)| +--?[^ ]+)* +(fetch|pull|clone)( |$)'
+}
 
 while read -r old new ref; do
   case "$ref" in refs/tags/*) ;; *) continue ;; esac
@@ -11,6 +41,7 @@ while read -r old new ref; do
   if ! printf '%s\n' "$tag" | LC_ALL=C grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
     # 无条件更新时 old 也可能全为零，已有标签不属于创建。
     git show-ref --verify --quiet "$ref" && continue
+    if is_remote_sync; then cat >/dev/null; exit 0; fi
     printf '[tag] 已取消创建标签「%s」：格式必须为 vX.Y.Z，例如 v1.2.3。\n' "$tag" >&2
     exit 1
   fi
