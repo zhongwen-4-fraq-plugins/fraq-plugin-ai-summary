@@ -385,3 +385,16 @@ test('配置视觉模型后纯文字指令仍调用原模型和搜索工具', as
   assert.equal(model.doStreamCalls[0].tools?.[0]?.name, 'web_search');
   assert.match(JSON.stringify(userParts(model)), /关键词：codex/);
 });
+
+test('临时链接下载失败时不误报为超过 10 MiB', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403 }));
+  await ctx.mock.receiveGroup(group, inmsg`zssm${image}`);
+  await waitForSend(ctx);
+  const error = lastError(ctx);
+  assert.match(error, /图片下载失败/);
+  assert.doesNotMatch(error, /10 MiB/);
+  assert.equal(model.doStreamCalls.length, 0);
+});

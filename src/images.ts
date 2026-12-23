@@ -8,6 +8,8 @@ const MAX_IMAGES = 4;
 const MAX_MIB = 10;
 
 export class ImageInputError extends Error {}
+class ImageTooLargeError extends ImageInputError {}
+class ImageDownloadError extends Error {}
 
 /** QQ 图片有时使用 application/octet-stream，按文件头判断，而非信任 URL 或响应头。 */
 function imageType(data: Uint8Array): string {
@@ -32,7 +34,17 @@ async function downloadImage(raw: string, signal: AbortSignal): Promise<FilePart
     maxBytes: MAX_MIB * 1024 * 1024,
     fetch: (input, init) => fetch(input, { ...init, redirect: 'error' }),
   });
-  const { data } = await download({ url, abortSignal: signal });
+  let data: Uint8Array;
+  try {
+    ({ data } = await download({ url, abortSignal: signal }));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    if (/exceeded maximum size/i.test(detail)) {
+      throw new ImageTooLargeError(`图片超过 ${MAX_MIB} MiB，请压缩后重试。`);
+    }
+    // Do not echo temporary URLs, signatures, or raw gateway errors.
+    throw new ImageDownloadError();
+  }
   return { type: 'file', data, mediaType: imageType(data) };
 }
 
@@ -42,7 +54,7 @@ async function readImage(client: Context['client'], { data }: milky.IncomingImag
     try {
       return await downloadImage(data.temp_url, signal);
     } catch (error) {
-      if (signal.aborted || !data.resource_id || error instanceof ImageInputError) throw error;
+      if (signal.aborted || !data.resource_id || !(error instanceof ImageDownloadError)) throw error;
     }
   }
   const { url } = await client.get_resource_temp_url({ resource_id: data.resource_id });
@@ -61,7 +73,7 @@ export async function loadImages(client: Context['client'], images: milky.Incomi
         return await readImage(client, image, controller.signal);
       } catch (error) {
         if (error instanceof ImageInputError) throw error;
-        throw new ImageInputError(`第 ${index + 1} 张图片读取失败，请重新发送不超过 ${MAX_MIB} MiB 的 QQ 图片。`);
+        throw new ImageInputError(`图片读取失败：第 ${index + 1} 张图片下载失败，临时链接可能已失效，请重新发送图片。`);
       }
     });
     const aborted = new Promise<never>((_, reject) => {
