@@ -16,6 +16,8 @@ export interface AiSummaryOptions {
   aliases?: string[];
   /** 按机器人和群保存开启标记，默认 data/ai-summary/groups */
   groupSwitchDir?: string;
+  /** 机器人主人的 QQ 号，可在所在群开关 AI 总结，无需群管理身份 */
+  ownerIds?: (number | string)[];
   /** 指定模型，可以是别名或 提供商/模型名；默认使用 AI 插件的默认模型 */
   model?: string;
   /** 仅用于含图消息；未设置时沿用 model */
@@ -36,7 +38,7 @@ export const AiSummaryPlugin = definePlugin({
     const aliases = options.aliases ?? [];
     const provider = createProvider(options);
     const logger = ctx.logger;
-    const allowSummary = createGroupSwitch(options.groupSwitchDir);
+    const allowSummary = createGroupSwitch(options.groupSwitchDir, options.ownerIds);
 
     /** 处理中标记：/续标识 表情回应，QQ 经典 face id，见 faces.json qSid 424 */
     const PROCESSING_FACE_ID = '424';

@@ -11,7 +11,9 @@ function switchAction(args: milky.IncomingSegment[]) {
 }
 
 /** 每个机器人、每个群只记录一个开启标记，未配置时不创建数据目录。 */
-export function createGroupSwitch(directory = 'data/ai-summary/groups') {
+export function createGroupSwitch(directory = 'data/ai-summary/groups', ownerIds: (number | string)[] = []) {
+  // 兼容 YAML 中带引号的 QQ 号，只与当前发信人的完整账号匹配。
+  const owners = new Set(ownerIds.map(String));
   const root = resolve(directory);
   const pending = new Map<string, Promise<boolean>>();
 
@@ -43,8 +45,9 @@ export function createGroupSwitch(directory = 'data/ai-summary/groups') {
     const file = join(root, String(session.selfId), `${session.raw.peer_id}.enabled`);
     const action = quoted ? undefined : switchAction(args);
     const role = session.raw.group_member.role;
-    if (action && action !== '状态' && role !== 'owner' && role !== 'admin') {
-      await session.reply('只有群主或群管理员可以修改本群的 AI 总结开关。');
+    const canManage = role === 'owner' || role === 'admin' || owners.has(String(session.raw.sender_id));
+    if (action && action !== '状态' && !canManage) {
+      await session.reply('只有机器人主人、群主或群管理员可以修改本群的 AI 总结开关。');
       return false;
     }
 

@@ -464,9 +464,15 @@ test('证书域名不匹配时保留故障类别，不回显签名或误报链�
   assert.equal(model.doStreamCalls.length, 0);
 });
 
-async function groupCommand(ctx: MockContext, command: string, role: 'owner' | 'admin' | 'member', groupId = 20001) {
+async function groupCommand(
+  ctx: MockContext,
+  command: string,
+  role: 'owner' | 'admin' | 'member',
+  groupId = 20001,
+  userId = group.userId,
+) {
   ctx.mock.apiCalls.length = 0;
-  await ctx.mock.receiveGroup({ ...group, groupId, groupMember: { role } }, [inseg.text(command)]);
+  await ctx.mock.receiveGroup({ userId, groupId, groupMember: { role } }, [inseg.text(command)]);
   await waitForSend(ctx);
   const sent = ctx.mock.apiCalls.find((call) => call.endpoint === 'send_group_message');
   assert.ok(sent);
@@ -474,7 +480,7 @@ async function groupCommand(ctx: MockContext, command: string, role: 'owner' | '
   return message[0].data.text ?? '';
 }
 
-test('群开关：各群默认关闭，只有群主和管理员可切换，重启保留，别名可用', async (t) => {
+test('群开关：各群默认关闭，未配置机器人主人时只有群主和管理员可切换，重启保留，别名可用', async (t) => {
   const options = { groupSwitchDir: join(switches, 'persistent'), aliases: ['总结'] };
   const model = textModel();
   const ctx = await setup(model, undefined, undefined, options);
@@ -498,6 +504,26 @@ test('群开关：各群默认关闭，只有群主和管理员可切换，重�
   assert.match(await groupCommand(restarted, 'zssm 关闭', 'owner'), /已关闭/);
   assert.match(await groupCommand(restarted, 'zssm 关闭', 'admin'), /已关闭/);
   assert.match(await groupCommand(restarted, '总结 状态', 'admin'), /已关闭/);
+});
+
+test('群开关：机器人主人无需群管理身份，其他普通成员仍无权切换', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model, undefined, undefined, {
+    groupSwitchDir: join(switches, 'bot-owners'),
+    ownerIds: [10002, '10003'],
+    aliases: ['总结'],
+  });
+  t.after(() => ctx.stop());
+  assert.match(await groupCommand(ctx, 'zssm 状态', 'member'), /已关闭/);
+  assert.match(await groupCommand(ctx, 'zssm 开启', 'member'), /机器人主人/);
+  assert.match(await groupCommand(ctx, 'zssm 开启', 'member', 20001, 10002), /已开启/);
+  assert.match(await groupCommand(ctx, 'zssm 状态', 'member', 20002, 10002), /已关闭/);
+  assert.match(await groupCommand(ctx, 'zssm 关闭', 'member'), /机器人主人/);
+  assert.match(await groupCommand(ctx, 'zssm 状态', 'member'), /已开启/);
+  assert.match(await groupCommand(ctx, '总结 关闭', 'member', 20001, 10003), /已关闭/);
+  assert.match(await groupCommand(ctx, 'zssm 开启', 'admin'), /已开启/);
+  assert.match(await groupCommand(ctx, 'zssm 关闭', 'owner'), /已关闭/);
+  assert.equal(model.doStreamCalls.length, 0);
 });
 
 test('关闭的群静默跳过关键词、附图、引用及别名，不读消息、不下载、不回应表情', async (t) => {
