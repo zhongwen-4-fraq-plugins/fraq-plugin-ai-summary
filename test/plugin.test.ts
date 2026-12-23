@@ -395,6 +395,56 @@ test('临时链接下载失败时不误报为超过 10 MiB', async (t) => {
   await waitForSend(ctx);
   const error = lastError(ctx);
   assert.match(error, /图片下载失败/);
-  assert.doesNotMatch(error, /10 MiB/);
+  assert.match(error, /HTTP 403/);
+  assert.doesNotMatch(error, /10 MiB|失效|private/);
+  assert.equal(model.doStreamCalls.length, 0);
+});
+
+test('回复图片：接受 QQ 的 .com.cn 链接，旧域名升级到相同 HTTPS 地址且签名不变', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  const path = '/download?appid=123&fileid=mock%2Fid&rkey=private%2Bvalue%3D';
+  const target = `https://multimedia.nt.qq.com.cn${path}`;
+  const segments = [target, `http://multimedia.nt.qq.com${path}`, `https://multimedia.nt.qq.com${path}`].map(
+    (tempUrl) => inseg.image({ tempUrl }),
+  );
+  const seen: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    seen.push(String(url));
+    return new Response(png);
+  });
+  const reply = inseg.reply({ message_seq: 5, sender_id: 10002, time: 1, segments });
+  await ctx.mock.receiveGroup(group, inmsg`${reply}zssm 这是什么高达`);
+  await waitForSend(ctx);
+  assert.deepEqual(seen, [target, target, target]);
+  assert.equal(userParts(model).filter((p) => p.type === 'file').length, 3);
+  assert.doesNotMatch(JSON.stringify(userParts(model)), /rkey|private/);
+});
+
+test('不把伪装的 QQ 图片域名交给下载器，不把拒绝下载说成链接失效', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(png));
+  const fake = inseg.image({ tempUrl: 'https://multimedia.nt.qq.com.cn.example.org/private' });
+  await ctx.mock.receiveGroup(group, inmsg`zssm${fake}`);
+  await waitForSend(ctx);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.match(lastError(ctx), /不支持的图片地址/);
+  assert.doesNotMatch(lastError(ctx), /失效|private/);
+});
+
+test('证书域名不匹配时保留故障类别，不回显签名或误报链接失效', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('fetch failed: private', { cause: { code: 'ERR_TLS_CERT_ALTNAME_INVALID' } });
+  });
+  await ctx.mock.receiveGroup(group, inmsg`zssm${image}`);
+  await waitForSend(ctx);
+  assert.match(lastError(ctx), /证书/);
+  assert.doesNotMatch(lastError(ctx), /失效|private|rkey/);
   assert.equal(model.doStreamCalls.length, 0);
 });

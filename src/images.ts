@@ -22,12 +22,30 @@ function imageType(data: Uint8Array): string {
   throw new ImageInputError('图片格式不支持，请发送 PNG、JPEG、GIF 或 WebP。');
 }
 
+/** 只提取可公开的错误类别，原始错误和 URL 可能带有签名。 */
+function downloadReason(error: unknown): string {
+  if (error instanceof ai.DownloadError && Number.isInteger(error.statusCode)) return `HTTP ${error.statusCode}`;
+  // AI SDK 和 Node 的 fetch 会分别包装底层网络异常。
+  let cause = error;
+  for (let i = 0; i < 4 && cause && typeof cause === 'object'; i++) {
+    if ('code' in cause) {
+      if (cause.code === 'ERR_TLS_CERT_ALTNAME_INVALID') return '证书与图片域名不匹配';
+      if (cause.code === 'ENOTFOUND' || cause.code === 'EAI_AGAIN') return '图片域名解析失败';
+    }
+    cause = 'cause' in cause ? cause.cause : undefined;
+  }
+  return '请检查机器人到 QQ 图片服务器的网络连接';
+}
+
 async function downloadImage(raw: string, signal: AbortSignal): Promise<FilePart> {
-  const url = new URL(raw);
-  // 只取协议端的 QQ 图片，不跟随跳转，也不把带签名的临时链接交给模型。
-  const cdn = url.hostname === 'multimedia.nt.qq.com' || url.hostname.endsWith('.qpic.cn');
-  if (!cdn || url.port || url.username || url.password || !['http:', 'https:'].includes(url.protocol)) {
-    throw new Error('非 QQ 图片链接');
+  const url = URL.parse(raw);
+  if (!url || url.port || url.username || url.password || !['http:', 'https:'].includes(url.protocol)) {
+    throw new ImageInputError('图片读取失败：不支持的图片地址。');
+  }
+  // 旧域名不在 QQ 图片服务器的 HTTPS 证书中。只替换精确主机名，不重编码签名参数。
+  if (url.hostname === 'multimedia.nt.qq.com') url.hostname = 'multimedia.nt.qq.com.cn';
+  if (url.hostname !== 'multimedia.nt.qq.com.cn' && !url.hostname.endsWith('.qpic.cn')) {
+    throw new ImageInputError('图片读取失败：不支持的图片地址。');
   }
   url.protocol = 'https:';
   const download = ai.createDownload({
@@ -42,24 +60,26 @@ async function downloadImage(raw: string, signal: AbortSignal): Promise<FilePart
     if (/exceeded maximum size/i.test(detail)) {
       throw new ImageTooLargeError(`图片超过 ${MAX_MIB} MiB，请压缩后重试。`);
     }
-    // Do not echo temporary URLs, signatures, or raw gateway errors.
-    throw new ImageDownloadError();
+    throw new ImageDownloadError(downloadReason(error));
   }
   return { type: 'file', data, mediaType: imageType(data) };
 }
 
 /** 临时链接可能已过期，失败时最多刷新一次。 */
 async function readImage(client: Context['client'], { data }: milky.IncomingImageSegment, signal: AbortSignal) {
+  let firstError: ImageDownloadError | undefined;
   if (data.temp_url) {
     try {
       return await downloadImage(data.temp_url, signal);
     } catch (error) {
       if (signal.aborted || !data.resource_id || !(error instanceof ImageDownloadError)) throw error;
+      firstError = error;
     }
   }
-  const { url } = await client.get_resource_temp_url({ resource_id: data.resource_id });
+  const refreshed = await client.get_resource_temp_url({ resource_id: data.resource_id }).catch(() => undefined);
   signal.throwIfAborted();
-  return downloadImage(url, signal);
+  if (!refreshed?.url) throw firstError ?? new ImageDownloadError('获取图片地址失败');
+  return downloadImage(refreshed.url, signal);
 }
 
 /** 并发下载并保持顺序；刷新链接的 Milky API 本身不接收 AbortSignal。 */
@@ -73,7 +93,8 @@ export async function loadImages(client: Context['client'], images: milky.Incomi
         return await readImage(client, image, controller.signal);
       } catch (error) {
         if (error instanceof ImageInputError) throw error;
-        throw new ImageInputError(`图片读取失败：第 ${index + 1} 张图片下载失败，临时链接可能已失效，请重新发送图片。`);
+        const reason = error instanceof ImageDownloadError ? error.message : '获取图片地址失败';
+        throw new ImageInputError(`图片读取失败：第 ${index + 1} 张图片下载失败（${reason}）。`);
       }
     });
     const aborted = new Promise<never>((_, reject) => {
