@@ -151,9 +151,12 @@ pnpm build     # 生成 dist/
 
 ### Git hooks
 
-启用推送前检查（推送远程前自动运行 `tsc --noEmit`，src 下有类型/引用等报错会取消推送）：
+每个新克隆的仓库执行一次，启用标签校验和推送前检查：
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
+- 创建标签：只接受小写 `v` 加三段数字，例如 `v1.2.3`、`v10.20.300`。`1.2.3`、`v1.2`、`v1.2.3-beta` 等会在写入前被拒绝。删除标签和更新已有标签不受影响。
+- 拉取远端标签也会创建本地标签。GitHub Release 自动生成的 `release-v…` 不符合此规则；只同步分支时用 `git pull --no-tags`。
+- 推送前：运行 `tsc --noEmit`，类型检查失败时取消推送。

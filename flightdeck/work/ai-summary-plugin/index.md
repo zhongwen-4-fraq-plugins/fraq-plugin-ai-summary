@@ -10,6 +10,8 @@ v0.9.3 兼容 QQ 图片新旧域名，保留 HTTPS 校验与 10 MiB 上限。已
 
 ## Progress
 
+- 新建 Git 标签只接受 `vX.Y.Z`，已在独立仓库验证写入前拒绝、删除、更新及拉取。
+
 - `zssm` 收集图文、补取引用和过期图片，按顺序传递图片字节。每次最多 4 张，每张 10 MiB，读取限时 15 秒。
 - `visionModel` 可独立配置，默认沿用 `model`。识图不启用插件搜索工具或推理日志；纯文字保留原有搜索与按英文句号分段的思考日志。
 - `pnpm check`、`pnpm build`、`pnpm test` 通过，41 项测试，覆盖新旧域名、签名参数保留、相似域名拒绝、证书错误、10 MiB 边界及 HTTP 403。真实模型识别质量尚未验证。
@@ -21,6 +23,8 @@ v0.9.3 兼容 QQ 图片新旧域名，保留 HTTPS 校验与 10 MiB 上限。已
 - `src/summarizer.ts`（图文提示与流式生成）
 
 ## Read if
+
+- 创建或拉取版本标签：`flightdeck/knowledge/git/tag-format-hook.md`、`.githooks/reference-transaction`
 
 - 图文输入或模型适配：`flightdeck/knowledge/ai/vision-input.md`、`src/input.ts`、`test/plugin.test.ts`
 - 图片下载失败或超限误报：`flightdeck/knowledge/ai/image-download-errors.md`、`test/plugin.test.ts`
