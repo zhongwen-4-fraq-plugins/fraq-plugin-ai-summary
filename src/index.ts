@@ -3,6 +3,7 @@ import { type Context, definePlugin, msg, param, type Session, seg } from '@fraq
 import { AiService } from '@fraqjs/plugin-ai';
 
 import { formatChain, formatSources, formatSummary } from './format';
+import { ImageInputError, loadImages } from './images';
 import { normalizeTopic, segmentsToText } from './input';
 import { PlaywrightProvider, type SearchProvider } from './search';
 import { summarize } from './summarizer';
@@ -14,6 +15,8 @@ export interface AiSummaryOptions {
   aliases?: string[];
   /** 指定模型，可以是别名或 提供商/模型名；默认使用 AI 插件的默认模型 */
   model?: string;
+  /** 仅用于含图消息；未设置时沿用 model */
+  visionModel?: string;
   /** 自定义搜索后端实例，优先级高于 searchProvider */
   search?: SearchProvider;
   /** 每次搜索返回的条数，默认 5 */
@@ -46,31 +49,49 @@ export const AiSummaryPlugin = definePlugin({
       });
     };
 
-    /** 生成并发送总结消息；结束后取消处理中表情 */
-    const deliver = async (session: Session, content: string, topic?: string, thought?: string) => {
+    /** 读取消息、识图、发送都在同一轮处理中，任何一步失败也要撤销表情。 */
+    const deliver = async (session: Session, args: milky.IncomingSegment[], reference?: milky.IncomingReplySegment) => {
+      await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
+      const images: milky.IncomingImageSegment[] = [];
       try {
-        if (!content) {
+        const quoted = reference ? await readQuotedMessage(ctx, session.raw, reference.data, images) : '';
+        const query = segmentsToText(args, images);
+        const vision = images.length > 0;
+        const keyword = !reference && !vision;
+        const content = keyword ? `关键词：${query}` : quoted || query;
+        if (reference && !quoted && !vision) {
           await session.reply('没有找到可以总结的内容，请回复一条消息再发送指令，或在指令后加上关键词。');
           return;
         }
-        const model = ctx.ai.model(options.model);
+        const parts = vision ? await loadImages(ctx.client, images) : undefined;
         const result = await summarize(
           {
-            model,
+            model: ctx.ai.model(vision ? (options.visionModel ?? options.model) : options.model),
             provider,
             searchLimit: options.searchLimit,
             timeoutMs: options.timeoutMs,
-            onLog: (msg) => logger.info(msg),
+            onLog: vision ? undefined : (msg) => logger.info(msg),
           },
-          { content, topic, thought },
+          {
+            content,
+            topic: keyword ? normalizeTopic(query) : undefined,
+            thought: quoted ? normalizeTopic(query) : undefined,
+            images: parts,
+          },
         );
         const messages = [formatSummary(result.tags, result.body), formatChain(result.stats)];
         const sources = formatSources(result.sources);
         if (sources) messages.push(sources);
         await session.reply(buildForward(session, messages));
       } catch (error) {
-        logger.warn(`[${command}] 总结失败`, error);
-        const detail = error instanceof Error ? error.message : String(error);
+        // 网关错误可能含原图或签名链接，图片请求不回显原始错误。
+        let detail: string;
+        if (images.length && !(error instanceof ImageInputError)) {
+          detail = '图片识别失败，请确认 visionModel 或默认模型支持图片输入后重试。';
+        } else {
+          detail = error instanceof Error ? error.message : String(error);
+        }
+        logger.warn(`[${command}] 总结失败`, images.length ? detail : error);
         await session.reply(`总结失败：${detail}`, { withQuote: true });
       } finally {
         try {
@@ -80,38 +101,26 @@ export const AiSummaryPlugin = definePlugin({
         }
       }
     };
-    // 触发方式一：回复一条消息，发送 zssm，可附加用户的想法
+
     ctx.router
       .rawPattern()
       .arg('reference', param.segment('reply'))
       .arg('action', param.literal(command))
-      .execute(async (session, { reference }) => {
-        await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
-        const quoted = await readQuotedMessage(ctx, session.raw, reference.data);
-        await deliver(session, quoted.content, quoted.topic);
-      });
+      .execute((session, { reference }) => deliver(session, [], reference));
 
-    // 触发方式一变体：回复 + zssm + 用户的想法（如「重点讲迁移部分」）
+    // catchAll 保留指令后所有图文段；greedy 仅捕获当前文本段。
     ctx.router
       .rawPattern()
       .arg('reference', param.segment('reply'))
       .arg('action', param.literal(command))
-      .arg('thought', param.greedy())
-      .execute(async (session, { reference, thought }) => {
-        await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
-        const quoted = await readQuotedMessage(ctx, session.raw, reference.data);
-        await deliver(session, quoted.content, quoted.topic, normalizeTopic(thought));
-      });
+      .arg('args', param.catchAll())
+      .execute((session, { reference, args }) => deliver(session, args, reference));
 
-    // 触发方式二：zssm <关键词>
     ctx.router
       .command(command)
       .alias(...aliases)
-      .arg('query', param.greedy())
-      .execute(async (session, { query }) => {
-        await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
-        await deliver(session, `关键词：${query}`, normalizeTopic(query));
-      });
+      .arg('args', param.catchAll())
+      .execute((session, { args }) => deliver(session, args));
   },
 });
 
@@ -143,7 +152,8 @@ async function readQuotedMessage(
   ctx: Context,
   trigger: milky.IncomingMessage,
   reply: { message_seq: number; segments?: milky.IncomingSegment[] },
-): Promise<{ content: string; topic?: string }> {
+  images: milky.IncomingImageSegment[],
+): Promise<string> {
   let segments: milky.IncomingSegment[] | undefined = reply.segments;
   if (!segments || segments.length === 0) {
     try {
@@ -157,16 +167,20 @@ async function readQuotedMessage(
       ctx.logger.warn('[zssm] 获取被引用消息失败', error);
     }
   }
-  if (!segments) return { content: '' };
+  if (!segments) return '';
 
   const forward = segments.find((segment) => segment.type === 'forward');
   if (forward) {
     const { messages: nodes } = await ctx.client.get_forwarded_messages({ forward_id: forward.data.forward_id });
-    const content = nodes.map((node) => `${node.sender_name}：${segmentsToText(node.segments)}`).join('\n');
-    return { content: `[合并转发：${forward.data.title}]\n${content}` };
+    const content = nodes.map((node) => `${node.sender_name}：${segmentsToText(node.segments, images)}`).join('\n');
+    const extra = segmentsToText(
+      segments.filter((segment) => segment !== forward),
+      images,
+    );
+    return `[合并转发：${forward.data.title}]\n${content}${extra ? `\n${extra}` : ''}`;
   }
 
-  return { content: segmentsToText(segments) };
+  return segmentsToText(segments, images);
 }
 
 export default AiSummaryPlugin;

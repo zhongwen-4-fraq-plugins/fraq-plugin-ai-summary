@@ -45,13 +45,13 @@ function textModel(text = '结论。\nTAGS: Ai | Agent') {
   });
 }
 
-async function setup(model = textModel(), search?: SearchProvider) {
+async function setup(model = textModel(), search?: SearchProvider, vision?: MockLanguageModelV4) {
   const ctx = createMockContext({ logHandler: () => {} });
   ctx.install(AiPlugin, {
-    providers: { fake: { models: { 'fake-model': model } } },
+    providers: { fake: { models: { 'fake-model': model, ...(vision && { vision }) } } },
     defaultModel: 'fake/fake-model',
   });
-  ctx.install(AiSummaryPlugin, { search });
+  ctx.install(AiSummaryPlugin, { search, visionModel: vision && 'fake/vision' });
   await ctx.start();
   return ctx;
 }
@@ -172,4 +172,200 @@ test('回复触发支持用户想法：想法进入模型提示词', async () =>
   assert.ok(call, '模型应被调用');
   assert.ok(JSON.stringify(call).includes('用户要求（尽量满足）：重点讲性能'), '提示词应包含用户的想法');
   await ctx.stop();
+});
+
+const group = { groupId: 20001, userId: 10001 };
+const image = inseg.image({ tempUrl: 'https://multimedia.nt.qq.com/file?key=private', resourceId: 'photo' });
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+);
+
+function userParts(model: MockLanguageModelV4) {
+  const message = model.doStreamCalls[0]?.prompt.find((item) => item.role === 'user');
+  assert.ok(message);
+  return message.content;
+}
+
+function lastError(ctx: MockContext) {
+  const send = ctx.mock.apiCalls.find((c) => c.endpoint === 'send_group_message');
+  assert.ok(send);
+  const { message } = send.params as { message: Node['segments'] };
+  assert.equal(message[0].type, 'reply');
+  return message[1].data.text ?? '';
+}
+
+test('回复图片：原始 PNG 和用户要求进入视觉模型，不发送临时链接或搜索工具', async (t) => {
+  const model = textModel();
+  const vision = textModel('图中文字。\nTAGS: 截图 | 文字');
+  const ctx = await setup(model, undefined, vision);
+  t.after(() => ctx.stop());
+  t.mock.method(globalThis, 'fetch', async () => new Response(png));
+  const reply = inseg.reply({ message_seq: 5, sender_id: 10002, time: 1, segments: [image] });
+  await ctx.mock.receiveGroup(group, inmsg`${reply}zssm 提取文字`);
+  await waitForSend(ctx);
+  assert.equal(model.doStreamCalls.length, 0);
+  const parts = userParts(vision);
+  assert.match(JSON.stringify(parts[0]), /用户要求（尽量满足）：提取文字/);
+  assert.doesNotMatch(JSON.stringify(parts), /private/);
+  assert.equal(parts[1].type, 'file');
+  assert.equal(parts[1].mediaType, 'image/png');
+  assert.equal(parts[1].data.type, 'data');
+  assert.ok(parts[1].data.data instanceof Uint8Array);
+  assert.deepEqual(Buffer.from(parts[1].data.data), png);
+  assert.equal(vision.doStreamCalls[0].tools?.length ?? 0, 0);
+  assert.match(lastForwardNodes(ctx)[0].segments[0].data.text ?? '', /图中文字/);
+});
+
+test('直接附图：指令后的图文混排按顺序提交给默认模型', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  const second = inseg.image({ tempUrl: 'http://gchat.qpic.cn/second' });
+  const fetchMock = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string) => new Response(String(url).endsWith('second') ? Uint8Array.of(255, 216, 255, 224) : png),
+  );
+  await ctx.mock.receiveGroup(group, inmsg`zssm ${image}和${second}有什么区别`);
+  await waitForSend(ctx);
+  const parts = userParts(model);
+  assert.match(JSON.stringify(parts[0]), /\[图1\]和\[图2\]有什么区别/);
+  assert.deepEqual(
+    parts.slice(1).map((part) => part.type === 'file' && part.mediaType),
+    ['image/png', 'image/jpeg'],
+  );
+  assert.equal(String(fetchMock.mock.calls[1].arguments[0]), 'https://gchat.qpic.cn/second');
+  assert.equal(lastForwardNodes(ctx).length, 2);
+});
+
+test('补取被回复的图片：过期链接用 resource_id 刷新，纯图也能触发', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  const original = ctx.mock.inbox.group(group, [image]);
+  const handle = ctx.mock.handleApiCall.bind(ctx.mock);
+  t.mock.method(ctx.mock, 'handleApiCall', (call: Parameters<typeof handle>[0]) => {
+    const response = handle(call);
+    return call.endpoint === 'get_resource_temp_url' ? { url: 'https://gchat.qpic.cn/new' } : response;
+  });
+  t.mock.method(globalThis, 'fetch', async (url: string) =>
+    String(url).endsWith('new') ? new Response(png) : new Response(null, { status: 403 }),
+  );
+  await ctx.mock.receiveGroup(group, inmsg`${inseg.reply({ ...original, segments: [] })}zssm`);
+  await waitForSend(ctx);
+  assert.deepEqual(ctx.mock.apiCalls.find((c) => c.endpoint === 'get_resource_temp_url')?.params, {
+    resource_id: 'photo',
+  });
+  assert.equal(userParts(model)[1].type, 'file');
+});
+
+test('回复合并转发：图片编号与节点发送者一一对应', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  t.mock.method(globalThis, 'fetch', async () => new Response(png));
+  const handle = ctx.mock.handleApiCall.bind(ctx.mock);
+  t.mock.method(ctx.mock, 'handleApiCall', (call: Parameters<typeof handle>[0]) => {
+    if (call.endpoint !== 'get_forwarded_messages') return handle(call);
+    return {
+      messages: [
+        { sender_name: '甲', segments: inmsg`甲的图${image}` },
+        { sender_name: '乙', segments: [image] },
+      ],
+    };
+  });
+  const reply = inseg.reply({ message_seq: 5, sender_id: 10002, time: 1, segments: [inseg.forward()] });
+  await ctx.mock.receiveGroup(group, inmsg`${reply}zssm`);
+  await waitForSend(ctx);
+  const parts = userParts(model);
+  assert.match(JSON.stringify(parts[0]), /甲：甲的图\[图1\].*乙：\[图2\]/);
+  assert.equal(parts.length, 3);
+});
+
+test('图片张数超限时不下载、不调用模型，并撤销处理表情', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(png));
+  await ctx.mock.receiveGroup(group, [inseg.text('zssm'), image, image, image, image, image]);
+  await waitForSend(ctx);
+  assert.match(lastError(ctx), /最多识别 4 张/);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal(model.doStreamCalls.length, 0);
+  assert.equal(ctx.mock.apiCalls.at(-1)?.endpoint, 'send_group_message_reaction');
+});
+
+test('拒绝非 QQ 链接，不向聊天回显原链接', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(png));
+  await ctx.mock.receiveGroup(group, inmsg`zssm${inseg.image({ tempUrl: 'https://notqpic.cn/private' })}`);
+  await waitForSend(ctx);
+  assert.match(lastError(ctx), /图片读取失败/);
+  assert.doesNotMatch(lastError(ctx), /private/);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal(model.doStreamCalls.length, 0);
+});
+
+test('模型没有识别正文时给出视觉模型配置提示，不发送空白总结', async (t) => {
+  const model = textModel('TAGS: 图片');
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  t.mock.method(globalThis, 'fetch', async () => new Response(png));
+  await ctx.mock.receiveGroup(group, inmsg`zssm${image}`);
+  await waitForSend(ctx);
+  assert.match(lastError(ctx), /visionModel/);
+});
+
+test('超出单图大小限制时停止处理，不能仅依赖 Content-Length', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  const large = new Uint8Array(5 * 1024 * 1024 + 1);
+  large.set(png);
+  t.mock.method(globalThis, 'fetch', async () => new Response(large));
+  await ctx.mock.receiveGroup(group, inmsg`zssm${image}`);
+  await waitForSend(ctx);
+  assert.match(lastError(ctx), /5 MiB/);
+  assert.equal(model.doStreamCalls.length, 0);
+});
+
+test('不把伪装成图片的网页发给模型', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  t.mock.method(globalThis, 'fetch', async () => new Response('<html>', { headers: { 'Content-Type': 'image/jpeg' } }));
+  await ctx.mock.receiveGroup(group, inmsg`zssm${image}`);
+  await waitForSend(ctx);
+  assert.match(lastError(ctx), /图片格式不支持/);
+  assert.equal(model.doStreamCalls.length, 0);
+});
+
+test('视觉网关异常时不回显请求细节', async (t) => {
+  const vision = new MockLanguageModelV4({
+    doStream: async () => {
+      throw new Error('private-payload');
+    },
+  });
+  const ctx = await setup(textModel(), undefined, vision);
+  t.after(() => ctx.stop());
+  t.mock.method(globalThis, 'fetch', async () => new Response(png));
+  await ctx.mock.receiveGroup(group, inmsg`zssm${image}`);
+  await waitForSend(ctx);
+  assert.match(lastError(ctx), /visionModel/);
+  assert.doesNotMatch(lastError(ctx), /private-payload/);
+});
+
+test('配置视觉模型后纯文字指令仍调用原模型和搜索工具', async (t) => {
+  const model = textModel();
+  const vision = textModel();
+  const ctx = await setup(model, undefined, vision);
+  t.after(() => ctx.stop());
+  await ctx.mock.receiveGroup(group, inmsg`zssm codex`);
+  await waitForSend(ctx);
+  assert.equal(vision.doStreamCalls.length, 0);
+  assert.equal(model.doStreamCalls[0].tools?.[0]?.name, 'web_search');
+  assert.match(JSON.stringify(userParts(model)), /关键词：codex/);
 });

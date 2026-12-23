@@ -2,27 +2,32 @@
 
 ## State
 
-v0.8.8 已发 npm + GitHub Release，应用运行中（pid 36048）。AI 思考日志按句号分句输出。
+v0.9.0 已在本地加入图片识别，尚未发布或部署。上次发布版本为 v0.8.8。
 
 ## Next
 
-- 用户复现联网查询工具报错，从应用日志按句号粒度查看 AI 思考过程
+- 用已配置的真实视觉模型在 QQ 验证回复截图提字、直接附图和合并转发；再决定是否发布。
 
 ## Progress
 
-- reasoning-delta 日志改为缓冲：每积累到一个英文句号（.）输出一次，[AI 思考] 结束时输出缓冲区剩余
-- v0.8.8 发版链路通过（npm + Release 均 success）
-- 应用已部署（pid 36048），dist 哈希一致
-- pnpm check 干净；pnpm test 25 项通过
+- `zssm` 收集图文、补取引用和过期图片，按顺序传递图片字节。每次最多 4 张，每张 5 MiB，读取限时 15 秒。
+- `visionModel` 可独立配置，默认沿用 `model`。识图不启用插件搜索工具或推理日志；纯文字保留原有搜索与按英文句号分段的思考日志。
+- `pnpm check`、`pnpm build`、`pnpm test` 通过，36 项测试（含 11 项新增模拟测试）。真实模型识别质量尚未验证。
 
 ## Read now
 
-- `src/summarizer.ts`（reasoningBuffer 缓冲逻辑）
+- `src/index.ts`（触发、消息读取和模型选择）
+- `src/images.ts`（图片读取与格式校验）
+- `src/summarizer.ts`（图文提示与流式生成）
 
 ## Read if
 
-- 日志粒度需要调整时：`src/summarizer.ts` fullStream 的 reasoning-delta 分支
+- 图文输入或模型适配：`flightdeck/knowledge/ai/vision-input.md`、`src/input.ts`、`test/plugin.test.ts`
+- 引用与转发触发异常：`flightdeck/knowledge/fraq/zssm-reply-trigger.md`
+- 总结正文为空：`flightdeck/knowledge/ai/openai-compat-text-delta-field.md`
+- 复现原有联网工具报错时：查看 `src/summarizer.ts` 的工具事件与 reasoning-delta 分句逻辑。
 
 ## Open questions
 
-- xqapi 服务端工具（beat-web-search）的结果收集不到，来源消息可能省略
+- 部署方默认模型是否支持图片输入，是否需要指定 `visionModel`？
+- xqapi 服务端工具（beat-web-search）的结果收集不到，来源消息可能省略。

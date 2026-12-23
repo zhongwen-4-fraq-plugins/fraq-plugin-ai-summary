@@ -1,4 +1,5 @@
 import type { milky } from '@fraqjs/fraq';
+import type { FilePart } from 'ai';
 
 /** 用户输入解析结果：要总结的文本 + 可选的附加上下文 */
 export interface SummaryInput {
@@ -6,10 +7,12 @@ export interface SummaryInput {
   content: string;
   /** 用户额外给出的关键词或指令，例如 `zssm codex` 里的 codex */
   topic?: string;
+  thought?: string;
+  images?: FilePart[];
 }
 
-/** 把消息段拼接成可读文本：文本原样保留，非文本段用占位符表示 */
-export function segmentsToText(segments: milky.IncomingSegment[]): string {
+/** 传入图片收集器时，以消息中的出现顺序编号，跨转发节点保持一致。 */
+export function segmentsToText(segments: milky.IncomingSegment[], images?: milky.IncomingImageSegment[]): string {
   const parts: string[] = [];
   for (const segment of segments) {
     switch (segment.type) {
@@ -25,7 +28,7 @@ export function segmentsToText(segments: milky.IncomingSegment[]): string {
       case 'reply':
         break;
       case 'image':
-        parts.push(`[图片：${segment.data.summary || '图片'}]`);
+        parts.push(images ? `[图${images.push(segment)}]` : `[图片：${segment.data.summary || '图片'}]`);
         break;
       case 'face':
       case 'market_face':
