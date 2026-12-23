@@ -319,16 +319,32 @@ test('模型没有识别正文时给出视觉模型配置提示，不发送空�
   assert.match(lastError(ctx), /visionModel/);
 });
 
-test('超出单图大小限制时停止处理，不能仅依赖 Content-Length', async (t) => {
+test('单图恰好 10 MiB 时完整传给视觉模型', async (t) => {
   const model = textModel();
   const ctx = await setup(model);
   t.after(() => ctx.stop());
-  const large = new Uint8Array(5 * 1024 * 1024 + 1);
+  const large = new Uint8Array(10 * 1024 * 1024);
   large.set(png);
   t.mock.method(globalThis, 'fetch', async () => new Response(large));
   await ctx.mock.receiveGroup(group, inmsg`zssm${image}`);
   await waitForSend(ctx);
-  assert.match(lastError(ctx), /5 MiB/);
+  const part = userParts(model)[1];
+  assert.equal(part.type, 'file');
+  assert.equal(part.data.type, 'data');
+  assert.ok(part.data.data instanceof Uint8Array);
+  assert.equal(part.data.data.byteLength, large.byteLength);
+});
+
+test('无 Content-Length 时单图超过 10 MiB 一字节也停止处理', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model);
+  t.after(() => ctx.stop());
+  const large = new Uint8Array(10 * 1024 * 1024 + 1);
+  large.set(png);
+  t.mock.method(globalThis, 'fetch', async () => new Response(large));
+  await ctx.mock.receiveGroup(group, inmsg`zssm${image}`);
+  await waitForSend(ctx);
+  assert.match(lastError(ctx), /10 MiB/);
   assert.equal(model.doStreamCalls.length, 0);
 });
 

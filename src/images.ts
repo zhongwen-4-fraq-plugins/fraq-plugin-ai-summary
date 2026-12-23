@@ -5,7 +5,7 @@ import type { FilePart } from 'ai';
 import { Buffer } from 'node:buffer';
 
 const MAX_IMAGES = 4;
-const MAX_MIB = 5;
+const MAX_MIB = 10;
 
 export class ImageInputError extends Error {}
 
