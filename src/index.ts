@@ -3,6 +3,7 @@ import { type Context, definePlugin, msg, param, type Session, seg } from '@fraq
 import { AiService } from '@fraqjs/plugin-ai';
 
 import { formatChain, formatSources, formatSummary } from './format';
+import { createGroupSwitch } from './group-switch';
 import { ImageInputError, loadImages } from './images';
 import { normalizeTopic, segmentsToText } from './input';
 import { PlaywrightProvider, type SearchProvider } from './search';
@@ -13,6 +14,8 @@ export interface AiSummaryOptions {
   command?: string;
   /** 指令别名 */
   aliases?: string[];
+  /** 按机器人和群保存开启标记，默认 data/ai-summary/groups */
+  groupSwitchDir?: string;
   /** 指定模型，可以是别名或 提供商/模型名；默认使用 AI 插件的默认模型 */
   model?: string;
   /** 仅用于含图消息；未设置时沿用 model */
@@ -33,6 +36,7 @@ export const AiSummaryPlugin = definePlugin({
     const aliases = options.aliases ?? [];
     const provider = createProvider(options);
     const logger = ctx.logger;
+    const allowSummary = createGroupSwitch(options.groupSwitchDir);
 
     /** 处理中标记：/续标识 表情回应，QQ 经典 face id，见 faces.json qSid 424 */
     const PROCESSING_FACE_ID = '424';
@@ -51,6 +55,13 @@ export const AiSummaryPlugin = definePlugin({
 
     /** 读取消息、识图、发送都在同一轮处理中，任何一步失败也要撤销表情。 */
     const deliver = async (session: Session, args: milky.IncomingSegment[], reference?: milky.IncomingReplySegment) => {
+      try {
+        if (!(await allowSummary(session, args, !!reference))) return;
+      } catch (error) {
+        logger.warn(`[${command}] 处理群开关失败`, error);
+        await session.reply('本群 AI 总结开关操作失败，请联系机器人管理员检查存储目录。');
+        return;
+      }
       await reactProcessing(session, true).catch((error) => logger.warn(`[${command}] 添加处理中表情失败`, error));
       const images: milky.IncomingImageSegment[] = [];
       try {

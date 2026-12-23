@@ -2,11 +2,21 @@ import AiPlugin from '@fraqjs/plugin-ai';
 import { createMockContext, inmsg, inseg, type MockContext } from '@fraqjs/plugin-mock';
 import { MockLanguageModelV4, simulateReadableStream } from 'ai/test';
 
-import AiSummaryPlugin from '../src';
+import AiSummaryPlugin, { type AiSummaryOptions } from '../src';
 import type { SearchProvider } from '../src/search';
 
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test, { after } from 'node:test';
+
+const temp = resolve(tmpdir());
+const switches = mkdtempSync(join(temp, 'ai-summary-switch-'));
+after(() => {
+  assert.equal(dirname(switches), temp);
+  rmSync(switches, { recursive: true, force: true });
+});
 
 type Node = { segments: Array<{ type: string; data: { text?: string } }> };
 type ModelStream = Awaited<ReturnType<MockLanguageModelV4['doStream']>>;
@@ -45,13 +55,24 @@ function textModel(text = '结论。\nTAGS: Ai | Agent') {
   });
 }
 
-async function setup(model = textModel(), search?: SearchProvider, vision?: MockLanguageModelV4) {
+async function setup(
+  model = textModel(),
+  search?: SearchProvider,
+  vision?: MockLanguageModelV4,
+  options?: AiSummaryOptions,
+) {
   const ctx = createMockContext({ logHandler: () => {} });
   ctx.install(AiPlugin, {
     providers: { fake: { models: { 'fake-model': model, ...(vision && { vision }) } } },
     defaultModel: 'fake/fake-model',
   });
-  ctx.install(AiSummaryPlugin, { search, visionModel: vision && 'fake/vision' });
+  const groupSwitchDir = options?.groupSwitchDir ?? join(switches, 'enabled');
+  if (!options) {
+    const dir = join(groupSwitchDir, String(ctx.mock.inbox.selfId));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '20001.enabled'), '');
+  }
+  ctx.install(AiSummaryPlugin, { search, visionModel: vision && 'fake/vision', groupSwitchDir, ...options });
   await ctx.start();
   return ctx;
 }
@@ -143,13 +164,7 @@ test('总结失败时以引用方式回复失败信息', async () => {
       throw new Error('provider exploded');
     },
   } as never;
-  const ctx = createMockContext({ logHandler: () => {} });
-  ctx.install(AiPlugin, {
-    providers: { fake: { models: { 'broken-model': brokenModel } } },
-    defaultModel: 'fake/broken-model',
-  });
-  ctx.install(AiSummaryPlugin);
-  await ctx.start();
+  const ctx = await setup(brokenModel);
   await ctx.mock.receiveGroup({ groupId: 20001, userId: 10001 }, inmsg`zssm codex`);
   await waitForSend(ctx);
   const call = [...ctx.mock.apiCalls].reverse().find((c) => c.endpoint === 'send_group_message');
@@ -446,5 +461,104 @@ test('证书域名不匹配时保留故障类别，不回显签名或误报链�
   await waitForSend(ctx);
   assert.match(lastError(ctx), /证书/);
   assert.doesNotMatch(lastError(ctx), /失效|private|rkey/);
+  assert.equal(model.doStreamCalls.length, 0);
+});
+
+async function groupCommand(ctx: MockContext, command: string, role: 'owner' | 'admin' | 'member', groupId = 20001) {
+  ctx.mock.apiCalls.length = 0;
+  await ctx.mock.receiveGroup({ ...group, groupId, groupMember: { role } }, [inseg.text(command)]);
+  await waitForSend(ctx);
+  const sent = ctx.mock.apiCalls.find((call) => call.endpoint === 'send_group_message');
+  assert.ok(sent);
+  const { message } = sent.params as { message: Node['segments'] };
+  return message[0].data.text ?? '';
+}
+
+test('群开关：各群默认关闭，只有群主和管理员可切换，重启保留，别名可用', async (t) => {
+  const options = { groupSwitchDir: join(switches, 'persistent'), aliases: ['总结'] };
+  const model = textModel();
+  const ctx = await setup(model, undefined, undefined, options);
+  try {
+    assert.match(await groupCommand(ctx, 'zssm 状态', 'member'), /已关闭/);
+    assert.match(await groupCommand(ctx, 'zssm 开启', 'member'), /群主.*管理员/);
+    assert.match(await groupCommand(ctx, 'zssm 状态', 'owner'), /已关闭/);
+    assert.match(await groupCommand(ctx, '总结 开启', 'admin'), /已开启/);
+    assert.match(await groupCommand(ctx, 'zssm 开启', 'owner'), /已开启/);
+    assert.match(await groupCommand(ctx, 'zssm 状态', 'member', 20002), /已关闭/);
+    assert.match(await groupCommand(ctx, 'zssm 关闭', 'member'), /群主.*管理员/);
+    assert.equal(model.doStreamCalls.length, 0);
+  } finally {
+    await ctx.stop();
+  }
+  const restarted = await setup(model, undefined, undefined, options);
+  t.after(() => restarted.stop());
+  assert.match(await groupCommand(restarted, 'zssm 状态', 'member'), /已开启/);
+  await groupCommand(restarted, 'zssm 开启新的话题', 'member');
+  assert.equal(model.doStreamCalls.length, 1);
+  assert.match(await groupCommand(restarted, 'zssm 关闭', 'owner'), /已关闭/);
+  assert.match(await groupCommand(restarted, 'zssm 关闭', 'admin'), /已关闭/);
+  assert.match(await groupCommand(restarted, '总结 状态', 'admin'), /已关闭/);
+});
+
+test('关闭的群静默跳过关键词、附图、引用及别名，不读消息、不下载、不回应表情', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model, undefined, undefined, { groupSwitchDir: join(switches, 'off'), aliases: ['总结'] });
+  t.after(() => ctx.stop());
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(png));
+  const reply = inseg.reply({ message_seq: 5, sender_id: 10002, time: 1, segments: [] });
+  ctx.mock.apiCalls.length = 0;
+  await ctx.mock.receiveGroup(group, inmsg`zssm codex`);
+  await ctx.mock.receiveGroup(group, inmsg`总结${image}`);
+  await ctx.mock.receiveGroup(group, inmsg`${reply}zssm`);
+  await ctx.mock.receiveGroup({ ...group, groupMember: { role: 'admin' } }, inmsg`${reply}zssm 开启`);
+  await ctx.mock.receiveGroup({ ...group, groupMember: { role: 'owner' } }, inmsg`zssm 开启${image}`);
+  await ctx.mock.receiveGroup(group, inmsg`zssm 状态`);
+  await waitForSend(ctx);
+  assert.deepEqual(
+    ctx.mock.apiCalls.map((c) => c.endpoint),
+    ['send_group_message'],
+  );
+  assert.match(JSON.stringify(ctx.mock.apiCalls[0].params), /已关闭/);
+  assert.equal(model.doStreamCalls.length, 0);
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('群开关不影响私聊总结', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model, undefined, undefined, { groupSwitchDir: join(switches, 'private') });
+  t.after(() => ctx.stop());
+  await ctx.mock.receiveFriend({ userId: 10001 }, inmsg`zssm codex`);
+  await waitForSend(ctx);
+  assert.equal(model.doStreamCalls.length, 1);
+  assert.equal(lastForwardNodes(ctx).length, 2);
+});
+
+test('群开关：存储写入失败不确认开启，也不放行总结', async (t) => {
+  const model = textModel();
+  const groupSwitchDir = join(switches, 'write-failure');
+  const ctx = await setup(model, undefined, undefined, { groupSwitchDir });
+  t.after(() => ctx.stop());
+  // 以同名目录模拟写入失败，各平台都不会将其识别成有效标记。
+  mkdirSync(join(groupSwitchDir, String(ctx.mock.inbox.selfId), '20001.enabled'), { recursive: true });
+  assert.match(await groupCommand(ctx, 'zssm 开启', 'owner'), /开关操作失败/);
+  assert.match(await groupCommand(ctx, 'zssm 状态', 'member'), /已关闭/);
+  assert.equal(model.doStreamCalls.length, 0);
+});
+
+test('群开关：同群连续开启、关闭后状态保持关闭，自定义指令有效', async (t) => {
+  const model = textModel();
+  const ctx = await setup(model, undefined, undefined, { groupSwitchDir: join(switches, 'queue'), command: 'ai' });
+  t.after(() => ctx.stop());
+  const admin = { ...group, groupMember: { role: 'admin' as const } };
+  ctx.mock.apiCalls.length = 0;
+  await ctx.mock.receiveGroup(admin, inmsg`ai 开启`);
+  await ctx.mock.receiveGroup(admin, inmsg`ai 关闭`);
+  await ctx.mock.receiveGroup(admin, inmsg`ai 状态`);
+  const deadline = performance.now() + 3000;
+  while (ctx.mock.apiCalls.length < 3 && performance.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(
+    ctx.mock.apiCalls.map((c) => (c.params as { message: Node['segments'] }).message[0].data.text),
+    ['本群 AI 总结已开启。', '本群 AI 总结已关闭。', '本群 AI 总结已关闭。'],
+  );
   assert.equal(model.doStreamCalls.length, 0);
 });
